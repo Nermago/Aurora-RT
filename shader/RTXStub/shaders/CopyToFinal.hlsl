@@ -2,8 +2,8 @@
 #include "Include/Util.hlsl"
 #include "Include/ArDenoise.hlsl"
 
+// =====================================================================================
 // Aurora RT - pase final (CopyToFinal). Se aplica encima de un preset de BetterRTX.
-// Aurora RT v88 (nubes 700-1000 + altura real por la niebla del juego) / v86 (manda la memoria, no el rayo) / v85 (memoria de la altura entre cuadros para las nubes) / v84 (el rayo al suelo ignora al jugador) / v83 (nubes 1000-1300, repeticion cada 5000, rayo al suelo arreglado) / v82 (altura real de la camara para las nubes) / v81 DIAGNOSTICO sobre v80 HIBRIDO (nubes cada 10000, arcoiris fuerte, alfombra negra sin estrellas) / v77 HIBRIDO (preset Aurora Base 3 = BetterRTX de fabrica) (preset Aurora Base 2: charcos rugosidad 0.05, sin Transmission For Specular) sobre el preset propio "Aurora Base" de BetterRTX (v74 sin charcos propios) (v73 + sin circulos del cielo del juego + portal del End con estrellas) (v72 + sin rayos de sol propios + brillo del cielo solo con puntos de cielo) (v71 + cielo sin parpadeo, sol/luna propios, cielo a traves del vidrio) (base: v50; v70 + cielo con un solo brillo + charcos sin cuadros)
 // Todo lo demas es el RTX original del juego (luz, sombras, oscuridad, luz rebotada, limpieza).
 // Este ultimo paso toma la imagen terminada del juego y le pone encima lo de Aurora:
 //   - mundo normal: cielo propio con nubes volumetricas (solo donde se ve cielo), rayos de sol, destello del sol
@@ -21,6 +21,10 @@
 #define AR_HYB_PUDDLES    0    // v75: charcos de BetterRTX (preset Aurora Base)      // v70: charcos y suelo mojado con lluvia
 #define AR_HYB_GODRAY_K   1.0    // fuerza de los rayos de sol y el destello (ajustar con capturas)
 #define AR_HYB_END_K      1.0    // brillo del End (ajustar con capturas)
+#define AR_SKY_PRIOR_K    1.8    // 5 dic: escala del color de cielo del juego (calibrar con los numeros de vision nocturna)
+#define AR_SKY_PRIOR_W    12.0   // 5 dic: cuantos "puntos de cielo" vale el respaldo
+#define AR_STALE_MARK     -12345.0   // 5 dic: marca del seguro contra lo morado (valor que el juego nunca escribe)
+#define AR_HYB_SKY_MIN    0.80   // 5 dic: el cielo por pixel no baja de 0.8 veces el brillo normal (sin lineas/puntos negros)
 #define AR_HYB_SUNQUAD_COS 0.86  // v70: puntos a menos de ~30 grados del sol/luna no sirven para medir el brillo del cielo
 #define AR_HYB_WET_DARK   0.80   // v70: suelo mojado (sin charco) un poco mas oscuro
 #define AR_HYB_PUDDLE_DARK 0.50  // v70: el suelo bajo el charco se ve oscuro (domina el reflejo)
@@ -113,7 +117,12 @@ bool ArHybTrace(float3 o, float3 d, float tMax, out float dist, out HitInfo hit)
 groupshared float gs_lr[256];
 groupshared float gs_w[256];
 groupshared float gs_scale;
+groupshared bool gs_live;
+groupshared float gs_diagMeas;
+groupshared float gs_diagPrior;
+groupshared float gs_diagW;
 
+float ArSunScale();
 void ArSkyScaleGroup(uint gi)
 {
     int2 res = int2(g_view.displayResolution);
@@ -151,7 +160,14 @@ void ArSkyScaleGroup(uint gi)
             float k = gs_w[j] * smoothstep(m - 0.6, m - 0.2, gs_lr[j]);
             sw2 += k; sl2 += k * gs_lr[j];
         }
-        gs_scale = sw2 > 0.01 ? exp(sl2 / sw2) : (sw > 0.01 ? exp(m) : 1.0);
+        // 5 dic: valor "de respaldo" con el color de cielo que reporta el juego; pesa como AR_SKY_PRIOR_W puntos de cielo.
+        // Con mucho cielo a la vista casi no cuenta; entre arboles (pocos puntos) evita que el valor brinque.
+        // skyColorUp vale 0 en el juego (medido); se usa la relacion sol del juego / sol de Aurora (estable, ~1.36 de dia)
+        float lp = log(max(ArSunScale() * AR_SKY_PRIOR_K, 1e-4));
+        float lm = sw2 > 0.01 ? sl2 / sw2 : (sw > 0.01 ? m : lp);
+        float wm = sw2 > 0.01 ? sw2 : sw;
+        gs_scale = exp((lm * wm + lp * AR_SKY_PRIOR_W) / (wm + AR_SKY_PRIOR_W));
+        gs_diagMeas = exp(lm); gs_diagPrior = exp(lp); gs_diagW = wm;
     }
     GroupMemoryBarrierWithGroupSync();
 }
@@ -383,6 +399,10 @@ void ArComputeCloudOffset()
     {
         float fogY = (g_view.viewOriginSteveSpace.y * g_view.heightToFogScale + g_view.heightToFogBias) / g_view.heightToFogScale;
         k = max(round((fogY - aurY) / AR_WORLD_WRAP), 0.0);
+        // 5 dic: la niebla cambia por bioma (jungla, etc.); si la escala no es la medida o el resultado no cuadra,
+        // se usa la altura tal cual (antes las nubes podian brincar 1024 bloques y regresar = parpadeo entre arboles)
+        float sc = abs(g_view.heightToFogScale);
+        if (sc < 0.004 || sc > 0.012 || abs(fogY - (aurY + k * AR_WORLD_WRAP)) > 400.0) k = 0.0;
     }
     float realY = aurY + k * AR_WORLD_WRAP;
     g_arCloudOff = max(floor(realY / AR_CLOUD_REPEAT), 0.0) * AR_CLOUD_REPEAT - k * AR_WORLD_WRAP;
@@ -423,6 +443,56 @@ float3 ArHybReflClouds(float3 col, float3 o, float3 d, HitInfo hit, float dist)
     return (any(isnan(res)) || any(isinf(res))) ? col : res;
 }
 
+
+// v90: brillo del cielo POR PIXEL. Entre arboles casi no hay puntos de cielo en pantalla y el valor unico de la
+// rejilla (gs_scale) brincaba al moverse (cielo que parpadea). Ahora cada pixel de cielo usa el cielo del juego en
+// ese mismo pixel (mediana de 5 para quitar estrellas sueltas); solo cerca del sol y la luna, donde el juego dibuja
+// su cuadro, se usa el valor de la rejilla.
+// 5 dic: brillo del cielo del juego alrededor de un pixel: 3x3 y se toma el 7o de 9 (de menor a mayor), asi las
+// motitas oscuras (particulas, gotas, hojas lejanas) no hacen puntos negros y una estrella suelta tampoco aclara.
+float ArVanillaSkyLuma(int2 p)
+{
+    int2 res = int2(g_view.displayResolution) - 1;
+    float l[9];
+    [loop] for (int i = 0; i < 9; i++)
+        l[i] = Luma(ArVanillaColor(clamp(p + int2(i % 3 - 1, i / 3 - 1), int2(0, 0), res)));
+    [unroll] for (int a = 0; a < 9; a++)
+    [unroll] for (int b = a + 1; b < 9; b++) { float lo = min(l[a], l[b]); l[b] = max(l[a], l[b]); l[a] = lo; }
+    return l[6];
+}
+
+float ArSkyScalePixel(int2 p, float3 d)
+{
+    // 5 dic (3a version): brillo del cielo SUAVE alrededor del pixel. 17 puntos (el pixel + 8 a 120 px + 8 a 260 px),
+    // sin los que caen junto al sol/luna; se toma el valor del 70 % (las hojas son mas oscuras y las lineas de luz/sombra
+    // del sol son delgadas, asi que ninguna de las dos manda). Antes el pixel copiaba esas lineas.
+    int2 res = int2(g_view.displayResolution) - 1;
+    float3 sunD = getTrueDirectionToSun();
+    float3 moonD = getTrueDirectionToMoon();
+    float r[17];
+    int n = 0;
+    [loop] for (int i = 0; i < 17; i++)
+    {
+        int2 q = p;
+        if (i > 0)
+        {
+            float a = ((i - 1) & 7) * 0.785398 + (i > 8 ? 0.3927 : 0.0);
+            float rad = (i > 8 ? 260.0 : 120.0) * g_view.displayResolution.y / 1080.0;
+            q = clamp(p + int2(cos(a) * rad, sin(a) * rad), int2(0, 0), res);
+        }
+        float3 dq = ArCameraDir(float2(q));
+        if (max(dot(dq, sunD), dot(dq, moonD)) > AR_HYB_SUNQUAD_COS - 0.06) continue;   // cuadro del sol/luna del juego
+        float v = Luma(ArVanillaColor(q)) / max(Luma(SkyBase(dq)), 1e-4);
+        if (!(v > 0.0) || isinf(v)) continue;
+        // insercion ordenada
+        int j = n;
+        [loop] while (j > 0 && r[j - 1] > v) { r[j] = r[j - 1]; j--; }
+        r[j] = v;
+        n++;
+    }
+    if (n == 0) return gs_scale;
+    return r[min((n * 7) / 10, n - 1)];
+}
 [numthreads(16, 16, 1)]
 void CopyToFinal(
     uint3 dispatchThreadID : SV_DispatchThreadID,
@@ -431,6 +501,31 @@ void CopyToFinal(
     uint3 groupID : SV_GroupID
     )
 {
+    // 5 dic: SEGURO contra la pantalla morada al guardar y salir. En esos cuadros el juego llama a este paso con datos
+    // viejos (el mundo ya borrado) y cualquier rayo traba la tarjeta. Cada bloque de 16x16 deja una marca en la memoria
+    // de posicion del juego (u33, dos pixeles por el tablero); el juego la borra al dibujar un cuadro de verdad.
+    // Si la marca sigue ahi, el cuadro es viejo: se copia la imagen del juego sin trazar nada.
+    {
+        int2 mres = int2(g_view.renderResolution) - 1;
+        int2 mp0 = clamp(int2(groupID.xy) * 16 * int2(g_view.renderResolution) / max(int2(g_view.displayResolution), 1), int2(0, 0), mres);
+        int2 mp1 = clamp(mp0 + int2(1, 0), int2(0, 0), mres);
+        if (groupIndex == 0)
+            gs_live = !(outputPrimaryWorldPosition[mp0].w == AR_STALE_MARK && outputPrimaryWorldPosition[mp1].w == AR_STALE_MARK);
+        GroupMemoryBarrierWithGroupSync();
+        bool live = gs_live;
+        GroupMemoryBarrierWithGroupSync();
+        if (groupIndex == 0)
+        {
+            float4 a0 = outputPrimaryWorldPosition[mp0]; a0.w = AR_STALE_MARK; outputPrimaryWorldPosition[mp0] = a0;
+            float4 a1 = outputPrimaryWorldPosition[mp1]; a1.w = AR_STALE_MARK; outputPrimaryWorldPosition[mp1] = a1;
+        }
+        if (!live)   // igual para todo el bloque: salir aqui no rompe las barreras de abajo
+        {
+            if (all(dispatchThreadID.xy < g_view.displayResolution))
+                outputBufferFinal[int2(dispatchThreadID.xy)] = float4(ArVanillaColor(int2(dispatchThreadID.xy)), 0);
+            return;
+        }
+    }
     if (HasSun()) ArComputeCloudOffset();   // v82: antes de todo lo que dibuja nubes
     gs_scale = 1.0;
     if (HasSun()) ArSkyScaleGroup(groupIndex);   // v72: todos los hilos del grupo (antes de salir)
@@ -478,7 +573,7 @@ void CopyToFinal(
         // mallas del cielo del juego (discos a cierta altura) que se veian como circulos al subir hacia las nubes
         if (!isEnd) g_arPrimaryMask = INSTANCE_MASK_OPAQUE_OR_ALPHA_TEST_PRIMARY | INSTANCE_MASK_ALPHA_BLEND_PRIMARY | INSTANCE_MASK_WATER;
         float3 s = RenderRay(rd, hd, hm);
-        float k = isEnd ? sunK * AR_HYB_END_K : ArSkyScale(p);   // End: luz del agujero negro; cielo: exposicion del juego
+        float k = isEnd ? sunK * AR_HYB_END_K : (glassK < 1.0 || hit.materialType == MATERIAL_TYPE_ALPHA_BLEND ? ArSkyScale(p) : ArSkyScale(p));   // 5 dic: de nuevo un solo valor (por pixel hacia fantasmas/lineas), ahora estable con el respaldo   // End: luz del agujero negro; cielo: exposicion del juego
         if (all(s >= 0.0) && !any(isinf(s)) && k > 0.0) col = s * k * glassK;
     }
     else if (overworld)
@@ -551,7 +646,7 @@ void CopyToFinal(
     if (g_view.nightVisionLevel > 0.0)
     {
         float3 cw = ToWorld(g_view.viewOriginSteveSpace);
-        float vals[5] = { cw.y, g_view.waveWorksOriginInSteveSpace.y, g_view.viewOriginSteveSpace.y, cw.x, cw.z };
+        float vals[5] = { gs_diagMeas * 1000.0, gs_diagPrior * 1000.0, gs_diagW * 10.0, gs_scale * 1000.0, ArSunScale() * 1000.0 };
         [loop] for (int r = 0; r < 5; r++)
         {
             int2 org = int2(40, 300 + r * 44);
