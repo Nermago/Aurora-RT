@@ -22,6 +22,7 @@ Descarga **Aurora_RT.zip** de la sección *Releases*, descomprímelo y haz doble
 
 - Necesitas Minecraft Bedrock para Windows con trazado de rayos y **Python 3** ([python.org](https://www.python.org/)).
 - **Preset opcional:** si tienes instalado un preset de BetterRTX (desde [bedrock.graphics](https://bedrock.graphics)), Aurora RT se pone encima de él. Si no, se pone encima del RTX original. También puedes poner un `.rtpack` junto al instalador.
+- **Importante: apaga las nubes del juego.** En Minecraft: *Ajustes > Video > **Renderizar nubes*** (desactivado). Aurora RT dibuja sus propias nubes; si dejas las del juego, se ven las dos encimadas.
 - No instala ningún pack de texturas: usa el que quieras.
 - Si cambias de preset, o si Minecraft se actualiza o la app de Xbox lo "repara", vuelve a correr el instalador.
 
@@ -72,7 +73,7 @@ Lighting and shadows come from vanilla RTX (or your BetterRTX preset). Aurora RT
 
 ## Install (easy)
 
-Download **Aurora_RT.zip** from *Releases*, unzip it and double-click `Instalar_Aurora_RT.bat`. You need Minecraft Bedrock for Windows with ray tracing and **Python 3**. If you have a BetterRTX preset installed (from bedrock.graphics), Aurora RT goes on top of it; otherwise it goes on top of vanilla RTX. No texture pack is installed: use any pack you like. Run the installer again after changing presets or after a Minecraft update.
+Download **Aurora_RT.zip** from *Releases*, unzip it and double-click `Instalar_Aurora_RT.bat`. You need Minecraft Bedrock for Windows with ray tracing and **Python 3**. If you have a BetterRTX preset installed (from bedrock.graphics), Aurora RT goes on top of it; otherwise it goes on top of vanilla RTX. **Important: turn off the game's clouds** (*Settings > Video > **Render Clouds***). Aurora RT draws its own clouds; leaving the game's on shows both at once. No texture pack is installed: use any pack you like. Run the installer again after changing presets or after a Minecraft update.
 
 ## Recommended preset: Aurora RT – Light
 
