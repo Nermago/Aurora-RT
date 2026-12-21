@@ -127,7 +127,7 @@ struct RayState
 #define AR_CLOUD_TOP          (AR_CLOUD_TOP0 + ArCloudOff())
 #define AR_CLOUD_BASE0        700.0   // v88: plan B del usuario: 700-1000
 #define AR_CLOUD_TOP0         1000.0
-#define AR_CLOUD_COVERAGE     0.58   // v79: un poco mas juntas (v78 0.50 se veian muy separadas)   // 0 = cielo despejado, 1 = nublado
+#define AR_CLOUD_COVERAGE     0.52   // 3.9: 10 % menos que la v79 (0.58), pedido de Abner (v78 0.50 se veian muy separadas)   // 0 = cielo despejado, 1 = nublado
 #define AR_CLOUD_STEPS        24
 #define AR_CLOUD_SHADOWS      1      // las nubes tapan el sol en el suelo
 #define AR_WATER_WAVES        1       // agua con olas y reflejos
@@ -276,108 +276,7 @@ bool HasSun()
 bool IsNether() { return g_view.skyBackgroundType == 1; }
 bool IsEnd() { return g_view.skyBackgroundType == 2; }
 
-// End: agujero negro grande con disco de luz (de ahi viene la luz calida del End)
-#define AR_END_BH_DIR     normalize(float3(0.75, 1.0, 0.75))
-#define AR_END_LIGHT      float3(1.0, 0.80, 0.58) * 2.4   // luz calida del agujero negro
-#define AR_END_AMBIENT    float3(0.075, 0.062, 0.050)     // relleno calido (sin morado)
-float BHHash(float2 i)
-{
-    uint2 q = uint2(int2(i) + 32768);
-    uint h = q.x * 1597334677u ^ q.y * 3812015801u;
-    h = (h ^ (h >> 16)) * 2246822519u;
-    h ^= h >> 13;
-    return float(h & 0xffffffu) / 16777215.0;
-}
-
-// ruido suave (curva de 5o grado: sin cuadros aunque hagas zoom con el catalejo)
-float BHNoise(float2 p)
-{
-    float2 i = floor(p), f = frac(p);
-    float a = BHHash(i);
-    float b = BHHash(i + float2(1, 0));
-    float c = BHHash(i + float2(0, 1));
-    float d = BHHash(i + float2(1, 1));
-    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
-}
-
-// varias capas de ruido giradas entre si (detalle fino sin patron de cuadricula)
-float PFbm(float2 p, int oct)
-{
-    float s = 0, a = 0.5, n = 0;
-    for (int i = 0; i < oct; i++)
-    {
-        s += BHNoise(p) * a;
-        n += a;
-        p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + 3.7;
-        a *= 0.5;
-    }
-    return s / n;
-}
-
-float3 BlackHoleSky(float3 dir)
-{
-    float3 B = normalize(float3(0.75, 1.0, 0.75));            // misma direccion que la luz del End
-    float3 up = abs(B.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0);
-    float3 X = normalize(cross(up, B));
-    float3 Y = cross(B, X);
-    // coordenadas en el cielo alrededor del agujero (angulos)
-    float3 rel = dir - B * dot(dir, B);
-    float facing = dot(dir, B);
-    float2 q = float2(dot(dir, X), dot(dir, Y)) / max(facing, 0.25);
-    float nearFade = smoothstep(0.25, 0.55, facing);          // sin cortes en las puntas
-    float tilt = 0.18;                                        // disco casi de canto
-    float r = length(q);
-    float t = g_view.time;
-    float3 col = 0;
-
-    // estrellas (con lente: se estiran alrededor del agujero)
-    float3 sd = floor(normalize(dir + B * 0.06 / max(r * r, 0.01) * step(0.0, dot(dir, B))) * 460.0);
-    float st = frac(sin(dot(sd, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-    col += step(0.997, st) * (0.4 + 0.6 * frac(st * 91.7));
-
-    // banda del disco que cruza todo el cielo (continua, sin lineas)
-    if (facing > 0.25)
-    {
-        float3 colIn = 0;
-        const float Rs = 0.32;                                // tamano de la sombra (grande)
-        // disco plano: distancia al plano y radio dentro del disco
-        float h = q.y / tilt;                                 // aplastado: se ve como elipse
-        float rd = length(float2(q.x, h));
-        float ang = atan2(h, q.x);
-        float swirl = BHNoise(float2(ang * 5.0 - t * 2.2 + rd * 3.0, rd * 6.0)) * 0.55 + BHNoise(float2(ang * 12.0 - t * 3.6, rd * 16.0)) * 0.45;
-        swirl = swirl * 0.8 + BHNoise(float2(ang * 30.0 - t * 5.0, rd * 45.0)) * 0.2;   // vetas finas
-        swirl = pow(swirl, 1.6) * 1.6;   // vetas con mas contraste: se nota el giro
-        float doppler = 0.55 + 0.45 * sin(ang);              // un lado mas brillante (gira hacia nosotros)
-        float diskMask = smoothstep(Rs * 1.05, Rs * 1.25, rd) * exp(-max(rd - Rs * 1.25, 0.0) * 0.55) * exp(-abs(q.y) * 5.5);   // disco mas grande
-        float3 hot = lerp(float3(1.0, 0.55, 0.22), float3(1.0, 0.93, 0.82), saturate(1.4 - rd * 1.6));
-        float3 diskCol = hot * diskMask * (0.6 + 1.2 * swirl) * (0.5 + doppler) * 3.0;
-        // la mitad cercana del disco pasa POR DELANTE de la sombra (como en Interstellar)
-        float frontW = smoothstep(0.004, -0.01, q.y);
-        float3 diskFront = diskCol * frontW;
-        colIn += diskCol * (1.0 - frontW);
-        // disco doblado por la gravedad: arco que pasa por arriba y por abajo de la sombra
-        float upness = q.y / max(r, 1e-3);
-        float lensTop = exp(-pow((r - Rs * 1.20) * 7.0, 2.0)) * smoothstep(-0.25, 0.55, upness);          // arco grueso arriba
-        float lensBot = exp(-pow((r - Rs * 1.10) * 22.0, 2.0)) * smoothstep(0.1, -0.6, upness) * 0.7;    // arco fino abajo
-        float lensSw = BHNoise(float2(atan2(q.y, q.x) * 10.0 - t * 2.5, r * 20.0));
-        colIn += float3(1.0, 0.86, 0.66) * (lensTop + lensBot) * (0.6 + 0.9 * lensSw) * 2.6 * (0.7 + 0.5 * doppler);
-        // anillo de fotones (fino y muy brillante)
-        float ringAng = atan2(q.y, q.x);
-        float streak = BHNoise(float2(ringAng * 18.0 + t * 2.2, r * 40.0)) * 0.7 + BHNoise(float2(ringAng * 40.0 - t * 3.5, 3.0)) * 0.3;
-        float dopRing = 0.6 + 0.4 * sin(ringAng + 0.6);
-        colIn += float3(1.0, 0.97, 0.92) * exp(-pow((r - Rs * 1.025) * 110.0, 2.0)) * 6.0 * dopRing;
-        colIn += float3(1.0, 0.82, 0.55) * exp(-pow((r - Rs * 1.07) * 35.0, 2.0)) * (0.8 + 1.6 * streak) * dopRing;
-        // resplandor grande alrededor
-        colIn += float3(0.95, 0.78, 0.58) * exp(-max(r - Rs, 0.0) * 2.2) * 0.45;
-        // banda del disco que cruza el cielo
-        colIn *= nearFade;
-        // sombra negra
-        float shadow = smoothstep(Rs * 0.97, Rs * 1.0, r);
-        col = (col + colIn) * lerp(1.0, shadow, nearFade) + diskFront * nearFade;
-    }
-    return col;
-}
+#include "ArEndSky.hlsl"   // 2.5: cielo del End (agujero negro con luz que se dobla, galaxia, planetas)
 
 // Portal del End: espacio con estrellas en capas (se mueven con la vista, con profundidad)
 float3 PortalSpace(float3 wp, float3 viewDir)
@@ -403,366 +302,18 @@ float3 PortalSpace(float3 wp, float3 viewDir)
     return c;
 }
 
-// Planetas lejanos del End: giran sobre si mismos, se mueven despacio alrededor del agujero negro y tienen lunas
-void EndBasis(float3 C, out float3 X, out float3 Y)
-{
-    X = normalize(cross(abs(C.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0), C));
-    Y = cross(C, X);
-}
-
-// Esfera iluminada por el agujero negro. spin = vueltas por segundo de la textura
-// Planetas reales y famosos (tipo):
-// 0 Jupiter  1 Saturno  2 Tierra  3 Marte  4 gigante de hielo (Neptuno/Urano)  5 Venus
-// 6 55 Cancri e (mundo de lava)  7 TrES-2b (el planeta mas oscuro)  8 HD 189733b (azul cobalto, lluvia de vidrio)  9 luna rocosa
-float3 PlanetSurface(int type, float lon, float lat, float lit, float seed, float3 colA, float3 colB, out float3 glow)
-{
-    glow = 0;
-    float2 uv = float2(lon, lat);
-    float t = g_view.time;
-    if (type == 0 || type == 1)
-    {
-        // bandas con bordes turbulentos
-        float turb = PFbm(float2(lon * 2.0, lat * 9.0) + seed, 6);
-        float fine = PFbm(float2(lon * 7.0, lat * 30.0) - seed, 5);
-        float b = lat * (type == 0 ? 11.0 : 15.0) + turb * 2.2 + fine * 0.4;
-        float3 cream = type == 0 ? float3(0.94, 0.88, 0.76) : float3(0.93, 0.86, 0.66);
-        float3 tan   = type == 0 ? float3(0.82, 0.60, 0.40) : float3(0.84, 0.72, 0.50);
-        float3 brown = type == 0 ? float3(0.52, 0.33, 0.22) : float3(0.70, 0.58, 0.40);
-        float3 c = lerp(cream, tan, 0.5 + 0.5 * sin(b));
-        c = lerp(c, brown, pow(saturate(0.5 + 0.5 * sin(b * 0.5 + 1.3)), 3.0) * (type == 0 ? 0.8 : 0.35));
-        c *= 0.88 + 0.25 * fine;
-        if (type == 0)
-        {
-            // Gran Mancha Roja (con remolino)
-            float2 sp = float2(frac((lon + 1.2) / 6.2832) * 6.2832 - 3.1416, (lat + 0.38) * 2.6);
-            float r = length(sp * float2(1.0, 1.6));
-            float sw = PFbm(float2(atan2(sp.y, sp.x) * 2.0 + r * 6.0, r * 8.0), 4);
-            float spot = (1.0 - smoothstep(0.18, 0.30, r)) ;
-            c = lerp(c, lerp(float3(0.78, 0.36, 0.22), float3(0.90, 0.55, 0.35), sw), spot);
-        }
-        return c;
-    }
-    if (type == 2)
-    {
-        // Tierra: oceanos, continentes, desiertos, hielo en los polos y nubes que giran
-        float land = PFbm(uv * float2(1.4, 2.4) + seed, 7);
-        float det = PFbm(uv * float2(6.0, 10.0) + seed * 1.7, 5);
-        float3 ocean = lerp(float3(0.02, 0.10, 0.30), float3(0.04, 0.22, 0.45), det);
-        float3 green = lerp(float3(0.12, 0.30, 0.10), float3(0.30, 0.38, 0.16), det);
-        float3 desert = float3(0.70, 0.58, 0.38);
-        float dry = smoothstep(0.45, 0.65, PFbm(uv * 3.0 - seed, 4)) * (1.0 - smoothstep(0.35, 0.7, abs(lat)));
-        float3 ground = lerp(green, desert, dry);
-        float isLand = smoothstep(0.53, 0.56, land);
-        float3 c = lerp(ocean, ground, isLand);
-        c = lerp(c, float3(0.92, 0.95, 1.0), smoothstep(0.80, 0.88, abs(lat) + det * 0.06));
-        float cl = PFbm(float2(lon * 2.5 + t * 0.006, lat * 4.5) + seed * 3.0, 6);
-        c = lerp(c, float3(0.97, 0.97, 0.97), smoothstep(0.52, 0.72, cl) * 0.85);
-        // luces de ciudades en el lado de noche
-        float city = step(0.86, BHNoise(uv * float2(60.0, 90.0))) * isLand * (1.0 - smoothstep(0.5, 0.75, cl));
-        glow = float3(1.0, 0.70, 0.35) * city * saturate(1.0 - lit * 4.0) * 0.6;
-        return c;
-    }
-    if (type == 3)
-    {
-        // Marte: rojo oxido, zonas oscuras, casquete polar
-        float n = PFbm(uv * float2(2.5, 4.0) + seed, 7);
-        float3 c = lerp(float3(0.42, 0.20, 0.12), float3(0.78, 0.40, 0.22), smoothstep(0.35, 0.65, n));
-        c *= 0.85 + 0.3 * PFbm(uv * 14.0, 4);
-        c = lerp(c, float3(0.95, 0.93, 0.90), smoothstep(0.86, 0.92, lat + n * 0.05));
-        return c;
-    }
-    if (type == 4 || type == 8)
-    {
-        // gigantes de hielo / HD 189733b: color profundo, nubes alargadas por el viento
-        float b = PFbm(float2(lon * 1.5, lat * 6.0) + seed, 5);
-        float3 c = lerp(colA, colB, b * 0.6);
-        float streak = PFbm(float2(lon * 1.2 + t * 0.01, lat * 40.0) + seed * 2.0, 5);
-        c = lerp(c, float3(0.92, 0.96, 1.0), smoothstep(0.62, 0.80, streak) * (type == 8 ? 0.55 : 0.35));
-        if (type == 4)
-        {
-            float2 sp = float2(frac((lon + seed) / 6.2832) * 6.2832 - 3.1416, (lat + 0.25) * 3.0);
-            c = lerp(c, colA * 0.35, 1.0 - smoothstep(0.15, 0.26, length(sp * float2(1.0, 1.4))));   // gran mancha oscura
-        }
-        return c;
-    }
-    if (type == 5)
-    {
-        // Venus: nubes amarillentas en forma de V
-        float n = PFbm(float2(lon * 3.0 + abs(lat) * 2.5, lat * 5.0) + seed, 7);
-        return lerp(float3(0.82, 0.66, 0.40), float3(0.98, 0.90, 0.68), n);
-    }
-    if (type == 6)
-    {
-        // 55 Cancri e: corteza oscura partida y lava que brilla aunque sea de noche
-        float n = PFbm(uv * float2(3.0, 5.0) + seed, 6);
-        float ridge = 1.0 - abs(PFbm(uv * float2(5.0, 8.0) - seed, 6) * 2.0 - 1.0);
-        float lava = pow(saturate(ridge), 10.0);
-        glow = lerp(float3(1.0, 0.25, 0.04), float3(1.0, 0.75, 0.30), lava) * lava * (1.4 + 0.4 * sin(t * 0.8 + n * 12.0));
-        return lerp(float3(0.06, 0.05, 0.05), float3(0.16, 0.10, 0.08), n);
-    }
-    if (type == 7)
-    {
-        // TrES-2b: casi negro (refleja menos del 1% de la luz), brillo rojizo tenue
-        float n = PFbm(uv * float2(2.0, 6.0) + seed, 5);
-        glow = float3(0.06, 0.012, 0.008) * (0.6 + 0.4 * n);
-        return float3(0.018, 0.016, 0.02) * (0.8 + 0.4 * n);
-    }
-    // luna rocosa con crateres
-    float n = PFbm(uv * float2(4.0, 6.0) + seed, 6);
-    float cr = 1.0 - abs(PFbm(uv * 12.0 + seed * 3.0, 4) * 2.0 - 1.0);
-    float3 c = lerp(colA, colB, n) * (0.85 + 0.25 * cr);
-    return c;
-}
-
-float4 EndSphere(float3 dir, float3 C, float rad, int type, float3 colA, float3 colB, float spin, float seed)
-{
-    float f = dot(dir, C);
-    if (f < 0.9) return 0;
-    float3 X, Y;
-    EndBasis(C, X, Y);
-    float2 q = float2(dot(dir, X), dot(dir, Y)) / f / rad;
-    float r2 = dot(q, q);
-    float3 B = AR_END_BH_DIR;
-    float3 atm = type == 2 ? float3(0.45, 0.70, 1.0) : (type == 3 ? float3(0.9, 0.55, 0.40) : (type == 6 ? float3(1.0, 0.45, 0.15) : lerp(colB, float3(0.9, 0.95, 1.0), 0.5)));
-    if (r2 >= 1.0)
-    {
-        // halo de atmosfera (del lado iluminado)
-        if (r2 > 1.35 || rad < 0.02 || type == 9 || type == 7) return 0;
-        float3 nE = normalize(X * q.x + Y * q.y);
-        float h = saturate(dot(nE, B) * 0.7 + 0.3);
-        float g = pow(saturate(1.0 - (sqrt(r2) - 1.0) / 0.14), 2.2) * h;
-        return float4(atm * 0.5, g * 0.35);
-    }
-    float z = sqrt(1.0 - r2);
-    float3 nrm = normalize(X * q.x + Y * q.y - C * z);
-    float ndl = dot(nrm, B);
-    float lit = smoothstep(-0.10, 0.55, ndl) * 0.95 + 0.02;   // terminador suave
-    float lon = atan2(q.x, z) + g_view.time * spin;           // gira sobre su eje
-    float lat = q.y;
-    float3 glow;
-    float3 tex = PlanetSurface(type, lon, lat, lit, seed, colA, colB, glow);
-    float limb = pow(z, 0.35);
-    float3 pc = tex * (lit * 0.62 * limb + 0.008) + glow;
-    if (type == 2) pc += float3(1.0, 0.95, 0.85) * pow(saturate(dot(nrm, normalize(B - C))), 60.0) * 0.25 * saturate(ndl);   // brillo del oceano
-    pc += atm * pow(1.0 - z, 3.0) * saturate(ndl + 0.2) * (type == 9 ? 0.0 : 0.22);
-    return float4(pc, 1.0 - smoothstep(0.985, 1.0, r2));
-}
-
-// Anillos. style: 0 Saturno (con division de Cassini)  1 finos (Urano)  2 gigantes (J1407b)
-float4 EndRing(float3 dir, float3 C, float rad, float ringR, float tilt, int style, float spin, float seed, float front)
-{
-    float f = dot(dir, C);
-    if (f < 0.85 || ringR <= 0.0) return 0;
-    float3 X, Y;
-    EndBasis(C, X, Y);
-    float2 q = float2(dot(dir, X), dot(dir, Y)) / f / rad;
-    if ((q.y <= 0.0) != (front > 0.5)) return 0;
-    float2 rq = float2(q.x, q.y / tilt);
-    float rr = length(rq) / ringR;                 // 0..1 dentro del sistema de anillos
-    float inner = style == 2 ? 0.18 : 0.60;
-    if (rr < inner || rr > 1.0) return 0;
-    float u = (rr - inner) / (1.0 - inner);
-    float ang = atan2(rq.y, rq.x) + g_view.time * spin;
-    float fineB = PFbm(float2(u * 60.0, 0.5 + seed), 4);
-    float dens, a;
-    float3 col;
-    if (style == 0)
-    {
-        dens = 0.55 + 0.45 * fineB;
-        dens *= 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(u - 0.62))) * 0.92;   // division de Cassini
-        dens *= lerp(0.45, 1.0, smoothstep(0.0, 0.35, u));                     // anillo C (tenue)
-        col = lerp(float3(0.75, 0.66, 0.52), float3(0.95, 0.88, 0.74), fineB);
-        a = 0.85;
-    }
-    else if (style == 1)
-    {
-        dens = 0;
-        [unroll] for (int k = 0; k < 4; k++) dens += exp(-pow((u - (0.25 + k * 0.22)) * 90.0, 2.0));
-        col = float3(0.55, 0.60, 0.65);
-        a = 0.6;
-    }
-    else
-    {
-        dens = (0.35 + 0.65 * fineB) * (0.6 + 0.4 * sin(u * 70.0 + seed));
-        dens *= 1.0 - (1.0 - smoothstep(0.0, 0.03, abs(u - 0.45))) * 0.95;   // hueco que abrio una luna
-        dens *= 1.0 - (1.0 - smoothstep(0.0, 0.02, abs(u - 0.72))) * 0.9;
-        col = lerp(float3(0.85, 0.55, 0.35), float3(0.95, 0.85, 0.70), u);
-        a = 0.55;
-    }
-    dens *= 0.85 + 0.15 * BHNoise(float2(ang * 6.0, u * 30.0));
-    float lightR = saturate(dot(normalize(X * q.x + Y * q.y), AR_END_BH_DIR) * 0.4 + 0.6);
-    return float4(col * 0.42 * lightR, saturate(dens * a));
-}
-
-// colores de las lunas (Io, Europa, Ganimedes, Calisto, Titan, Triton...)
-void MoonColors(int idx, out float3 a, out float3 b)
-{
-    if (idx == 0) { a = float3(0.85, 0.75, 0.35); b = float3(0.95, 0.88, 0.55); }        // Io (azufre)
-    else if (idx == 1) { a = float3(0.80, 0.76, 0.68); b = float3(0.95, 0.93, 0.88); }   // Europa (hielo)
-    else if (idx == 2) { a = float3(0.45, 0.42, 0.38); b = float3(0.70, 0.66, 0.60); }   // Ganimedes
-    else if (idx == 3) { a = float3(0.25, 0.23, 0.22); b = float3(0.45, 0.42, 0.40); }   // Calisto
-    else if (idx == 4) { a = float3(0.75, 0.50, 0.20); b = float3(0.90, 0.68, 0.35); }   // Titan (neblina naranja)
-    else if (idx == 5) { a = float3(0.70, 0.66, 0.68); b = float3(0.90, 0.85, 0.85); }   // Triton
-    else if (idx == 6) { a = float3(0.45, 0.35, 0.30); b = float3(0.60, 0.50, 0.42); }   // Fobos / Deimos
-    else { a = float3(0.50, 0.50, 0.50); b = float3(0.78, 0.78, 0.76); }                 // Luna
-}
-
-float3 EndPlanetSystem(float3 dir, float3 c, float3 C0, float rad, int type, float3 colA, float3 colB,
-                       float ringR, float tilt, int ringStyle, float seed, int moons, int moonSet)
-{
-    rad *= 1.25;
-    float t = g_view.time;
-    // dan la vuelta despacio a tu alrededor (eje vertical)
-    float orb = t * 0.004 * (0.6 + frac(seed * 0.37));
-    float3 A = float3(0, 1, 0);
-    float co = cos(orb), so = sin(orb);
-    float3 C = normalize(C0 * co + cross(A, C0) * so + A * dot(A, C0) * (1.0 - co));
-    if (dot(dir, C) < 0.80) return c;
-    float3 X, Y;
-    EndBasis(C, X, Y);
-    float spin = 0.02 + 0.02 * frac(seed * 0.71);
-    float4 m;
-    float3 ma3, mb3;
-    // lunas que pasan por detras
-    for (int i = 0; i < moons; i++)
-    {
-        float ma = t * (0.05 + 0.03 * i) + seed * 2.0 + i * 2.1;
-        float mr = rad * (2.2 + 1.0 * i);
-        if (sin(ma) > 0.0)
-        {
-            float3 MC = normalize(C + (X * cos(ma) + Y * sin(ma) * 0.30) * mr);
-            MoonColors(moonSet + i, ma3, mb3);
-            m = EndSphere(dir, MC, rad * (0.17 - 0.02 * i), 9, ma3, mb3, 0.03, seed + i * 5.0);
-            c = lerp(c, m.rgb, m.a);
-        }
-    }
-    m = EndRing(dir, C, rad, ringR, tilt, ringStyle, 0.04, seed, 0.0);  c = lerp(c, m.rgb, m.a);
-    m = EndSphere(dir, C, rad, type, colA, colB, spin, seed);           c = lerp(c, m.rgb, m.a);
-    m = EndRing(dir, C, rad, ringR, tilt, ringStyle, 0.04, seed, 1.0);  c = lerp(c, m.rgb, m.a);
-    // lunas que pasan por delante
-    for (int j = 0; j < moons; j++)
-    {
-        float ma = t * (0.05 + 0.03 * j) + seed * 2.0 + j * 2.1;
-        float mr = rad * (2.2 + 1.0 * j);
-        if (sin(ma) <= 0.0)
-        {
-            float3 MC = normalize(C + (X * cos(ma) + Y * sin(ma) * 0.30) * mr);
-            MoonColors(moonSet + j, ma3, mb3);
-            m = EndSphere(dir, MC, rad * (0.17 - 0.02 * j), 9, ma3, mb3, 0.03, seed + j * 5.0);
-            c = lerp(c, m.rgb, m.a);
-        }
-    }
-    return c;
-}
-
-// Nebulosa de fondo (nubes de gas de colores, tenues)
-float3 EndNebula(float3 dir)
-{
-    float t = g_view.time * 0.012;
-    float2 w = float2(sin(t * 0.7), cos(t * 0.5)) * 0.6;
-    float n1 = Fbm(float2(dir.x * 2.2 + dir.y * 0.7, dir.z * 2.2 - dir.y * 0.9) + 3.1 + w);
-    float n2 = Fbm(float2(dir.y * 2.6 + dir.z * 0.8, dir.x * 2.4 - dir.z * 0.5) + 8.7 - w * 0.8);
-    float n3 = Fbm(float2(dir.z * 3.5 - dir.x, dir.y * 3.5 + dir.x * 0.6) + 1.7 + float2(t, -t) * 0.9);
-    float h = t * 0.35;
-    float3 cA = lerp(float3(0.10, 0.32, 0.45), float3(0.12, 0.40, 0.30), 0.5 + 0.5 * sin(h));
-    float3 cB = lerp(float3(0.42, 0.14, 0.32), float3(0.25, 0.12, 0.45), 0.5 + 0.5 * sin(h * 1.3 + 2.0));
-    float3 cC = lerp(float3(0.50, 0.26, 0.10), float3(0.45, 0.12, 0.10), 0.5 + 0.5 * sin(h * 0.8 + 4.0));
-    float3 c = cA * pow(saturate(n1 * 1.25 - 0.15), 3.0)
-             + cB * pow(saturate(n2 * 1.25 - 0.20), 3.0)
-             + cC * pow(saturate(n3 * 1.2 - 0.25), 3.0) * 0.7;
-    c *= 0.55 + 0.45 * saturate(Fbm(float2(dir.x * 5.0 - dir.z, dir.y * 5.0 + dir.z * 2.0) - w * 0.5) * 1.6);
-    return c * 0.35;
-}
-
-// Galaxia lejana: quieta en el cielo, solo gira sobre su eje (como un spinner)
-float3 EndGalaxy(float3 dir)
-{
-    float3 G = normalize(float3(-0.707, 0.45, -0.707));
-    float f = dot(dir, G);
-    if (f < 0.40) return 0;
-    float3 X, Y;
-    EndBasis(G, X, Y);
-    float2 q = float2(dot(dir, X), dot(dir, Y)) / f;
-    float ca = cos(0.6), sa = sin(0.6);
-    q = float2(q.x * ca - q.y * sa, q.x * sa + q.y * ca);
-    q.y /= 0.45;
-    float rr = length(q) / 0.78;
-    if (rr > 1.6) return 0;
-    // gira sobre si misma (como un spinner)
-    float spn = g_view.time * 0.06;
-    float cs = cos(spn), sn = sin(spn);
-    float2 qr = float2(q.x * cs + q.y * sn, -q.x * sn + q.y * cs) / 0.78;
-    float ang = atan2(qr.y, qr.x);
-    float spiral = 2.0 * ang - log(rr + 0.04) * 4.5;
-    float arms = pow(saturate(0.5 + 0.5 * cos(spiral)), 2.0);
-    float lane = pow(saturate(0.5 + 0.5 * cos(spiral - 0.75)), 7.0) * saturate(rr * 3.0);
-    float clump = BHNoise(qr * 22.0) * 0.7 + BHNoise(qr * 60.0) * 0.3;
-    float disk = exp(-rr * 2.4) * (0.22 + 1.0 * arms * (0.75 + 0.35 * clump)) * (1.0 - 0.5 * lane);
-    float core = exp(-rr * rr * 45.0) * 1.8 + exp(-rr * 8.0) * 0.35;
-    // v47: estrellas redondas y difuminadas (con catalejo se veian cuadradas)
-    float2 sgp = qr * 300.0;
-    float2 scell = floor(sgp);
-    float2 soff = float2(Hash12(scell + 7.13), Hash12(scell + 3.71)) * 0.5 + 0.25;
-    float2 sdv = frac(sgp) - soff;
-    float stars = step(0.93, Hash12(scell)) * exp(-dot(sdv, sdv) * 14.0) * 2.2 * (0.3 + arms) * exp(-rr * 1.5);
-    float3 c = float3(0.50, 0.66, 1.0) * disk + float3(1.0, 0.84, 0.62) * (core + disk * 0.35)
-             + float3(0.9, 0.95, 1.0) * stars * 0.8;   // v46: sin nudos rosas (de lejos parecian cuadros)
-    return c * 0.55 * saturate(1.6 - rr);
-}
-
-// Sombra del agujero negro (1 = dentro de la parte negra)
-float BHShadow(float3 dir)
-{
-    float3 B = AR_END_BH_DIR;
-    float facing = dot(dir, B);
-    if (facing <= 0.25) return 0;
-    float3 X, Y;
-    X = normalize(cross(float3(0, 1, 0), B));
-    Y = cross(B, X);
-    float r = length(float2(dot(dir, X), dot(dir, Y)) / facing);
-    return 1.0 - smoothstep(0.32 * 0.97, 0.32, r);
-}
-
-// Direccion en el cielo del lado opuesto al agujero negro (ax, ay = separacion del centro)
-float3 EndOpp(float ax, float ay)
-{
-    float3 A = -AR_END_BH_DIR;
-    float3 X, Y;
-    EndBasis(A, X, Y);
-    return normalize(A + X * ax + Y * ay);
-}
-
-float3 EndSky(float3 dir)
-{
-    float3 c = BlackHoleSky(dir) * 1.2;
-    float bhS = BHShadow(dir);
-    c += EndNebula(dir) * (1.0 - saturate(Luma(c) * 2.0)) * (1.0 - bhS);   // nebulosa detras (nunca dentro de la sombra)
-    c += EndGalaxy(dir) * (1.0 - bhS);
-    // planetas reales y famosos, repartidos por todo el cielo (lejos del agujero negro)
-    //                                 direccion                 tamano tipo  color A                    color B                  anillo  inclin. estilo semilla lunas grupo
-    c = EndPlanetSystem(dir, c, float3( 0.00,  0.82, -0.57), 0.064, 0, 0, 0, 0.0, 1.0, 0, 21.0, 4, 0);   // Jupiter + Io, Europa, Ganimedes, Calisto
-    c = EndPlanetSystem(dir, c, float3(-0.41, -0.77, -0.49), 0.060, 1, 0, 0, 2.3, 0.30, 0, 23.0, 2, 4);  // Saturno + Titan
-    c = EndPlanetSystem(dir, c, float3(-0.47,  0.87,  0.17), 0.026, 1, 0, 0, 7.0, 0.42, 2, 1.0, 0, 0);   // J1407b (anillos gigantes)
-    c = EndPlanetSystem(dir, c, float3( 0.60, -0.77, -0.22), 0.034, 4, float3(0.10, 0.22, 0.75), float3(0.30, 0.50, 0.95), 0.0, 1.0, 0, 3.0, 1, 5);   // Neptuno + Triton
-    c = EndPlanetSystem(dir, c, float3(-0.77, -0.57,  0.28), 0.024, 3, 0, 0, 0.0, 1.0, 0, 5.0, 2, 6);   // Marte + Fobos, Deimos
-    c = EndPlanetSystem(dir, c, float3(-0.34,  0.00, -0.94), 0.044, 2, 0, 0, 0.0, 1.0, 0, 7.0, 1, 7);   // Tierra + Luna
-    c = EndPlanetSystem(dir, c, float3( 0.33, -0.26,  0.91), 0.024, 7, 0, 0, 0.0, 1.0, 0, 9.0, 0, 0);   // TrES-2b (el mas oscuro)
-    c = EndPlanetSystem(dir, c, float3( 0.78,  0.42, -0.45), 0.040, 4, float3(0.45, 0.78, 0.82), float3(0.65, 0.90, 0.92), 1.9, 0.65, 1, 11.0, 0, 0);   // Urano (anillos finos)
-    c = EndPlanetSystem(dir, c, float3(-0.49,  0.17,  0.85), 0.034, 5, 0, 0, 0.0, 1.0, 0, 13.0, 0, 0);  // Venus
-    c = EndPlanetSystem(dir, c, float3(-0.97,  0.17, -0.17), 0.026, 6, 0, 0, 0.0, 1.0, 0, 15.0, 0, 0);  // 55 Cancri e (lava)
-    c = EndPlanetSystem(dir, c, float3( 0.48, -0.26, -0.84), 0.036, 8, float3(0.06, 0.18, 0.62), float3(0.15, 0.35, 0.85), 0.0, 1.0, 0, 17.0, 0, 0);  // HD 189733b (azul cobalto)
-    return c;
-}
 
 float DayFactor()
 {
-    return saturate((getTrueDirectionToSun().y + 0.12) / 0.38);
+    // 2.4: con "/time set night" (13000) el sol queda apenas ~4 grados bajo el horizonte y aun se veia crepusculo;
+    // ahora la noche empieza justo ahi (antes en -0.12)
+    return saturate((getTrueDirectionToSun().y + 0.04) / 0.30);
 }
 
 float SunsetFactor()
 {
     float y = getTrueDirectionToSun().y;
-    return saturate(1.0 - abs(y) * 4.0) * saturate((y + 0.25) * 4.0);
+    return saturate(1.0 - abs(y) * 4.0) * saturate((y + 0.05) * 10.0);   // 2.4: el rosa se apaga antes de la hora "noche"
 }
 
 // Color de la luz principal (sol o luna), en lineal, ya con intensidad
@@ -779,24 +330,87 @@ float3 PrimaryLightColor(out float3 L)
     return c * AR_SUN_STRENGTH * elev * (1.0 - ArRainLevel() * 0.85);
 }
 
+// 3.0: tormenta (0..1) que calcula el pase final (CopyToFinal) a partir de los destellos del juego
+// v78: biomas nevados. El Aurora Pack pone en la niebla de esos biomas una absorcion azul diminuta
+// (0, 0, 0.00031) que no se nota a la vista: es la "senal" para dibujar auroras boreales.
+float ArSnowBiome()
+{
+    // 3.5: por proporcion (azul sin rojo ni verde): sirve aunque el juego la escale con la densidad de la niebla
+    float3 a = max(g_view.primaryMediaAbsorption, 0.0);
+    return (a.b > 1e-9 && a.r + a.g < a.b * 0.05) ? 1.0 : 0.0;
+}
+
+// 3.3: desierto y mesa (el Aurora Pack les pone una absorcion de aire propia): ahi no llueve, no hay charcos
+float ArDryBiome()
+{
+    // desierto (verde/azul 0.1) y mesa (0.33), sin rojo
+    float3 a = max(g_view.primaryMediaAbsorption, 0.0);
+    return (a.b > 1e-9 && a.r < a.b * 0.05 && a.g > a.b * 0.05 && a.g < a.b * 0.6) ? 1.0 : 0.0;
+}
+
+static float g_arStorm = 0.0;
+// 3.8: segundos desde que empezo a llover (lo guarda CopyToFinal en su memoria; -1 = no llueve). El color de cielo del
+// juego no cambia con sus rayos (fila 13 siempre 30), asi que ya no se esperan: hay rayos propios en toda lluvia
+static float g_arRainT = -1.0;
+static float g_arRainSeed = 0.0;
+// 3.8: fuerza de la aurora ya suavizada por CopyToFinal (aparece y se va poco a poco); -1 = sin suavizar
+static float g_arAuroraK = -1.0;
+float ArAuroraTarget()
+{
+    if (!HasSun()) return 0.0;
+    return ArSnowBiome() * saturate(1.0 - DayFactor() / 0.6) * (1.0 - ArRainLevel());
+}
+
+float ArStormFlash(out float2 at)
+{
+    at = 0;
+    if (g_arStorm <= 0.01 || !HasSun() || g_arRainT < 0.0) return 0.0;
+    // 3.8: el primero ~4 s despues de que empieza a llover; luego uno por tramo de 50 s en un momento al azar de sus
+    // primeros 10 s: entre uno y otro pasan de 40 a 60 s
+    float t = g_arRainT - 4.0;
+    if (t < 0.0) return 0.0;
+    float P = 50.0;
+    float slot = floor(t / P);
+    float sd = slot + g_arRainSeed;
+    float h = frac(sin(sd * 12.9898) * 43758.5453);
+    float h2 = frac(sin(sd * 78.233) * 24634.6345);
+    float x = (frac(t / P) * P) - (slot < 0.5 ? 0.0 : 10.0 * h2);
+    if (x < 0.0 || x > 0.7) return 0.0;
+    float fl = exp(-x * 14.0) + 0.7 * step(0.16, x) * exp(-(x - 0.16) * 16.0) + 0.45 * step(0.34, x) * exp(-(x - 0.34) * 18.0);
+    float ang = h2 * 6.2832 + h * 3.1;
+    at = float2(cos(ang), sin(ang)) * (150.0 + 600.0 * frac(h * 7.31));
+    return saturate(fl) * saturate(g_arStorm * 2.5);
+}
+
 // Destello de rayo: el juego aclara el color del cielo cuando cae un rayo en tormenta
 float LightningFlash()
 {
 #if AR_LIGHTNING
     if (!HasSun() || ArRainLevel() < 0.3) return 0.0;
-    float sky = Luma(min(g_view.skyColor, 1.0));
-    float base = lerp(0.05, 0.30, DayFactor());
-    return saturate((sky - base - 0.08) * 5.0) * ArRainLevel();
+    // 3.5: en la nieve nieva y en el desierto no llueve: sin rayos ahi
+    float place = 1.0 - max(ArSnowBiome(), ArDryBiome());
+    if (place <= 0.0) return 0.0;
+    float2 at;
+    return ArStormFlash(at) * place;
 #else
     return 0.0;
 #endif
 }
 
-// Luz del rayo dentro de la nube: una franja brillante que barre el cielo
+// Luz del rayo dentro de la nube: 3.0: una mancha brillante donde cae el rayo propio (o una franja que barre el cielo
+// con el destello del juego)
 float3 LightningCloudLight(float3 wp, float3 camW)
 {
     float f = LightningFlash();
     if (f <= 0.0) return 0;
+    float2 at;
+    float own = ArStormFlash(at);
+    if (own > 0.0)
+    {
+        float2 dd = wp.xz - camW.xz - at;
+        float spot = exp(-dot(dd, dd) / (220.0 * 220.0));
+        return float3(0.75, 0.80, 1.0) * own * (0.25 + 4.0 * spot) * 6.0;
+    }
     float t = g_view.time;
     float ang = floor(t * 0.5) * 2.3999;            // cada destello viene de otra direccion
     float2 dirF = float2(cos(ang), sin(ang));
@@ -826,7 +440,7 @@ float CloudDensity(float3 wp)
     float3 sd = getTrueDirectionToSun();
     float dayAngle = atan2(sd.x, sd.y); // salta solo a medianoche
     float2 wind = float2(1.0, 0.35) * (dayAngle * 320.0);   // solo hora del mundo: al morir no se reinician
-    float coverage = saturate(AR_CLOUD_COVERAGE + 0.12 * sin(dayAngle * 3.0 + 1.3) + ArRainLevel() * 0.22);
+    float coverage = saturate(AR_CLOUD_COVERAGE + ArRainLevel() * 0.22);   // 1.9: con lluvia cubren mas el cielo (no cambia su altura)
     float base = Fbm((wp.xz + wind) * (0.0045 / AR_CLOUD_SIZE));
     float shape = saturate((base - (1.0 - coverage)) * 3.6);
     float detail = Fbm((wp.xz + wind * 1.7) * (0.03 / AR_CLOUD_SIZE) + wp.y * 0.008);
@@ -868,33 +482,7 @@ float3 SkyAmbientColor(float3 n)
     return c;
 }
 
-// v78: biomas nevados. El Aurora Pack pone en la niebla de esos biomas una absorcion azul diminuta
-// (0, 0, 0.00031) que no se nota a la vista: es la "senal" para dibujar auroras boreales.
-float ArSnowBiome()
-{
-    float3 a = g_view.primaryMediaAbsorption;
-    return smoothstep(0.00018, 0.00026, a.b) * (1.0 - smoothstep(0.00036, 0.00044, a.b)) * step(a.r + a.g, 0.00005);
-}
-
-#define AR_AURORA_K   0.045   // v78: brillo de la aurora boreal
-float3 ArAurora(float3 dir)
-{
-    if (dir.y < 0.02) return 0;
-    float t = g_view.time;
-    float3 sum = 0;
-    [loop]
-    for (int i = 0; i < 10; i++)
-    {
-        float h = (i + 0.5) / 10.0;
-        float2 p = dir.xz / dir.y * (1.0 + h * 0.9) * 2.2;
-        float warp = Fbm(p * 0.45 + float2(t * 0.015, -t * 0.01)) * 7.0;
-        float rib = 1.0 - abs(sin(p.x * 0.9 + p.y * 0.35 + warp));
-        rib = pow(rib, 10.0) * (0.55 + 0.9 * Fbm(p * 1.6 + t * 0.03));
-        float3 c = lerp(float3(0.10, 1.00, 0.45), float3(0.55, 0.20, 0.95), smoothstep(0.35, 1.0, h));
-        sum += c * rib * pow(1.0 - h, 1.5);
-    }
-    return sum / 10.0 * AR_AURORA_K * smoothstep(0.02, 0.25, dir.y);
-}
+#include "ArAurora.hlsl"   // 3.7: aurora boreal nueva (cortinas grandes de colores)
 
 // v78: arcoiris con lluvia de dia (a 42 grados del punto opuesto al sol)
 float3 ArRainbow(float3 dir, float3 sunDir)
@@ -911,14 +499,19 @@ float3 ArRainbow(float3 dir, float3 sunDir)
 }
 
 // Cielo base (sin nubes), en lineal
+// 3.3: estrellas, aurora boreal y arcoiris solo en el cielo de verdad (no en niebla, olas ni charcos: el arcoiris
+// salia como un aro encima del suelo y las olas reflejaban puntitos de estrellas)
+static bool g_arSkyFull = false;
+
 float3 SkyBase(float3 dir)
 {
+    dir = normalize(dir);
     float3 sunDir = getTrueDirectionToSun();
     float3 moonDir = getTrueDirectionToMoon();
     float day = DayFactor();
     float sunset = SunsetFactor();
 
-    float h = saturate(dir.y);
+    float h = lerp(saturate(dir.y), 0.35, ArRainLevel() * 0.8);   // 3.0: nublado = casi parejo (al subir o bajar la camara el brillo ya no cambia)
     float grad = pow(1.0 - h, 3.2);
 
     float3 zenithDay  = ToLinear(float3(0.22, 0.45, 0.92));
@@ -937,14 +530,18 @@ float3 SkyBase(float3 dir)
     float moonDot = saturate(dot(dir, moonDir));
     col += float3(0.10, 0.16, 0.35) * pow(moonDot, 64.0) * 0.25 * (1.0 - day);
 
-    if (dir.y > 0.02)
+    if (dir.y > 0.02 && g_arSkyFull)
     {
-        float3 cell = floor(dir * 220.0);
+        // 2.9: las estrellas giran con el cielo, igual que el sol y la luna (de este a oeste, eje Z)
+        float sa = HasSun() ? atan2(sunDir.y, sunDir.x) : 0.0;   // el End no cambia
+        float cA = cos(sa), sA = sin(sa);
+        float3 sdir = float3(dir.x * cA + dir.y * sA, -dir.x * sA + dir.y * cA, dir.z);
+        float3 cell = floor(sdir * 220.0);
         float s = Hash13(cell);
         float star = step(0.9965, s) * (0.5 + 0.5 * Hash13(cell + 7.7));
-        col += star * (1.0 - day) * saturate(dir.y * 4.0) * float3(0.8, 0.85, 1.0);
+        col += star * (1.0 - day) * saturate(dir.y * 4.0) * float3(0.8, 0.85, 1.0) * (1.0 - ArRainLevel());   // 2.8: con lluvia no se ven
     }
-    if (HasSun() && day < 0.6) { float snow = ArSnowBiome(); if (snow > 0.0) col += ArAurora(dir) * snow * (1.0 - day / 0.6) * (1.0 - ArRainLevel()); }
+    if (HasSun() && day < 0.6 && g_arSkyFull) { float ak = ArAuroraTarget(); if (g_arAuroraK >= 0.0) ak = g_arAuroraK; if (ak > 0.001) col += ArAurora(dir) * ak; }
 
 #if AR_HYB_NO_SUNMESH
     // v72: discos propios del sol y la luna, "en el infinito" (no cambian de tamano al subir)
@@ -966,13 +563,16 @@ float3 SkyBase(float3 dir)
     // Lluvia: cielo gris
     col = lerp(col, Luma(col).xxx * float3(0.85, 0.9, 1.0), ArRainLevel() * 0.7);
     col *= (1.0 - ArRainLevel() * 0.35);   // con lluvia el cielo se oscurece
-    if (HasSun()) col += ArRainbow(dir, sunDir) * max(Luma(col), 0.08) * 4.0;   // v80: arcoiris mucho mas visible (antes x2.5, 0.22)
+    col += float3(0.30, 0.33, 0.42) * LightningFlash() * 0.06;   // 3.0: con cada rayo el cielo se aclara un instante
+    // 2.8: de noche con lluvia el cielo quedaba negro con estrellas y el suelo del juego mas claro: cielo nublado gris oscuro
+    if (HasSun()) col = max(col, float3(0.008, 0.0085, 0.010) * ArRainLevel() * (1.0 - day) * saturate(dir.y * 3.0 + 1.0));   // 3.0: antes 0.020 (desde lo alto todo se veia gris claro)
+    if (HasSun() && g_arSkyFull) col += ArRainbow(dir, sunDir) * max(Luma(col), 0.08) * 4.0;   // v80: arcoiris mucho mas visible (antes x2.5, 0.22)
 
     // Por debajo del horizonte
     col = lerp(col, horizonDay * 0.25 * day + horizonNight, saturate(-dir.y * 3.0));
 
     if (!HasSun())
-        col = IsNether() ? ToLinear(min(g_view.skyColor, 1.0)) * 1.2 : EndSky(dir);
+        col = IsNether() ? ToLinear(min(g_view.skyColor, 1.0)) * 1.2 : EndSkyLite(dir);   // 2.5: el cielo completo del End solo en RenderSky (un solo lugar: el shader no crece)
     return col;
 }
 
@@ -1093,6 +693,7 @@ float3 SkyRadiance(float3 origin, float3 dir)
 void RenderSky(inout RayState rayState)
 {
     if (all(rayState.throughput == 0)) return;
+    if (IsEnd()) { rayState.color += rayState.throughput * EndSky(rayState.rayDesc.Direction); return; }
     rayState.color += rayState.throughput * SkyRadiance(rayState.rayDesc.Origin, rayState.rayDesc.Direction);
 }
 
@@ -1319,25 +920,24 @@ float AmbientOcclusion(float3 pos, float3 n)
 }
 
 // Olas: devuelve la normal perturbada del agua
+// 3.9: olas de RIO (pedido de Abner): rizos cortos y desordenados que corren con la corriente, en vez de las ondas
+// largas (~11 bloques) de oleaje de mar que habia antes
+#define AR_WAVE_SPEED   1.0
+#define AR_RIVER_FLOW   0.9    // bloques por segundo que avanza la corriente
+#define AR_RIVER_SLOPE  0.055  // inclinacion de los rizos (mas = olas mas marcadas)
+float ArRippleH(float2 q, float t)
+{
+    return ValueNoise(q * 1.6) * 0.55 + ValueNoise(q * 3.7 + float2(t * 0.35, -t * 0.2)) * 0.30
+         + ValueNoise(q * 8.1 + float2(-t * 0.6, t * 0.45)) * 0.15;
+}
 float3 WaterNormal(float3 wp)
 {
-    float t = g_view.time;
-    float2 p = wp.xz;
-    float2 grad = 0;
-    const float2 dirs[4] = { float2(0.8, 0.6), float2(-0.5, 0.86), float2(0.2, -0.98), float2(-0.95, -0.3) };
-    const float freqs[4] = { 0.55, 0.9, 1.6, 2.7 };
-    const float amps[4]  = { 0.050, 0.030, 0.016, 0.008 };
-    const float speeds[4] = { 1.1, 1.5, 2.1, 2.9 };
-    [unroll]
-    for (int i = 0; i < 4; i++)
-    {
-        float ph = dot(dirs[i], p) * freqs[i] + t * speeds[i];
-        grad += dirs[i] * (amps[i] * AR_WAVE_SCALE * freqs[i] * cos(ph));
-    }
-    // pequeno detalle de ruido para que no se vea repetitivo
-    float n1 = ValueNoise(p * 1.7 + t * 0.6);
-    float n2 = ValueNoise(p * 1.7 + float2(5.2, 1.3) - t * 0.5);
-    grad += (float2(n1, n2) - 0.5) * 0.06 * AR_WAVE_SCALE;
+    float t = g_view.time * AR_WAVE_SPEED;
+    float2 q = wp.xz - float2(0.8, 0.6) * (t * AR_RIVER_FLOW);   // todo el dibujo corre con la corriente
+    const float e = 0.08;
+    float2 grad = float2(ArRippleH(q + float2(e, 0), t) - ArRippleH(q - float2(e, 0), t),
+                         ArRippleH(q + float2(0, e), t) - ArRippleH(q - float2(0, e), t)) / (2.0 * e);
+    grad *= AR_RIVER_SLOPE * AR_WAVE_SCALE;
     return normalize(float3(-grad.x, 1.0, -grad.y));
 }
 

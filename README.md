@@ -3,13 +3,16 @@
 Shader para **Minecraft Bedrock con RTX** (Windows). Se aplica **encima de un preset de BetterRTX** y le agrega:
 
 - Cielo propio con **nubes volumétricas 3D** (se ven desde abajo y desde arriba, sombras de nubes).
-- **Destello y lens flare del sol**, sol y luna propios.
+- **Destello y lens flare del sol**; sol y luna **redondos** (al amanecer y al atardecer el sol se ve más grande y anaranjado).
+- **Agua más transparente** con olas que se cruzan y chocan entre sí, y brillitos del sol.
+- **Lluvia**: suelo mojado, **charcos** que reflejan el cielo y las nubes, gotas en el agua y **relámpagos**.
+- **Luz en la mano**: antorchas, faroles (también los de cobre y de almas), fogatas, vara del End, piedra luminosa, ranaluz, calabaza iluminada, velas y más alumbran a tu alrededor con su color, en primera y en tercera persona.
 - **Arcoíris** cuando llueve de día y **auroras boreales** de noche en biomas nevados (con el pack Aurora RT – Texturas).
 - **Nubes reflejadas** en el agua y en los bloques lisos.
 - **El End renovado**: agujero negro animado, galaxia que gira, nebulosa y planetas reales con sus lunas.
 - Portal del End con estrellas.
 
-La luz, las sombras, el agua y los charcos los hace el preset de BetterRTX que tengas. Aurora RT solo cambia el último paso de la imagen.
+La luz y las sombras las hace el RTX original (o el preset de BetterRTX que tengas). Aurora RT solo cambia el último paso de la imagen y pone todo lo de arriba encima.
 
 > **English below.**
 
@@ -56,13 +59,16 @@ Ver [CREDITOS.md](CREDITOS.md). Licencia MIT (ver [LICENSE](LICENSE)).
 A shader for **Minecraft Bedrock RTX** (Windows). It runs **on top of a BetterRTX preset** and adds:
 
 - Custom sky with **3D volumetric clouds** (visible from below and above, with cloud shadows).
-- **Sun glare and lens flare**, custom sun and moon.
+- **Sun glare and lens flare**; **round** sun and moon (bigger and more orange at sunrise and sunset).
+- **Clearer water** with waves that cross and collide, plus sun glints.
+- **Rain**: wet ground, **puddles** reflecting the sky and clouds, raindrops on water and **lightning**.
+- **Held light**: torches, lanterns (copper and soul too), campfires, end rods, glowstone, froglights, jack o'lanterns, candles and more light up your surroundings in their own color, in first and third person.
 - **Rainbows** in daytime rain and **northern lights** at night in snowy biomes (with the Aurora RT – Textures pack).
 - **Clouds reflected** in water and smooth blocks.
 - **A new End**: animated black hole, spinning galaxy, nebula and real planets with their moons.
 - End portal filled with stars.
 
-Lighting, shadows, water and puddles come from your BetterRTX preset. Aurora RT only replaces the final image pass.
+Lighting and shadows come from vanilla RTX (or your BetterRTX preset). Aurora RT only replaces the final image pass and adds everything above on top.
 
 ## Install (easy)
 

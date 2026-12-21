@@ -134,7 +134,9 @@ bool isMoonPrimaryLight() {
     float angle1 = g_view.sunAzimuth - PI;
     float angle2 = atan2(g_view.directionToSun.z, g_view.directionToSun.x);
     float angleDiff = abs(angle1-angle2);
-    return min(angleDiff, (2*PI)-angleDiff) > 0.001;
+    // 3.3 (Aurora): con la luna, la direccion esta a 180 grados del angulo del sol; antes bastaba 0.001 de diferencia
+    // y cerca del mediodia el juego cree ver la luna (cielo de noche de golpe con el suelo de dia)
+    return min(angleDiff, (2*PI)-angleDiff) > PI * 0.5;
 }
 
 float3 getTrueDirectionToSun() {
