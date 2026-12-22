@@ -17,14 +17,15 @@
 #define AR_END_AMBIENT    float3(0.075, 0.062, 0.050)     // relleno calido (sin morado)
 
 // --- agujero negro (unidades: radio del horizonte = 1) ---
-#define AR_BH_CAM_D    30.0     // que tan lejos esta la "camara" del agujero
+#define AR_BH_CAM_D    110.0    // que tan lejos esta la "camara" del agujero (4.4: mas lejos que el borde del disco; el tamano en el cielo no cambia)
 #define AR_BH_INC      0.06     // que tan por encima del disco lo vemos (radianes; 0 = de canto)
 #define AR_BH_ROLL     0.0      // giro del disco en el cielo
 #define AR_BH_RIN      2.4      // borde de adentro del disco
-#define AR_BH_ROUT     21.0     // borde de afuera del disco a los lados (4.3: 2.5 veces mas largo que antes, 8.5)
+#define AR_BH_ROUT     84.0     // borde de afuera del disco a los lados (4.4: 4 veces la 4.3 (21); 4.2: 8.5)
 #define AR_BH_ROUT_Z   10.6     // 4.3: borde de afuera hacia atras/adelante (arcos de arriba y abajo solo un poco mas grandes)
-#define AR_BH_STEPS    220      // pasos maximos por rayo
-#define AR_BH_QMAX     3.64     // hasta donde (en el cielo) se calcula la curva de la luz (4.3: x1.4 con el tamano)
+#define AR_BH_STEPS    320      // pasos maximos por rayo (4.4: disco mas largo)
+#define AR_BH_QMAX     14.0     // hasta donde (en el cielo) se calcula la curva de la luz (4.4: hasta la punta del disco)
+#define AR_END_PIXEL   0.0013   // 4.4: tamano de un pixel en el cielo (pantalla 1080p, ~70 grados) para suavizar los planetas
 #define AR_BH_DOPPLER  0.35     // 0 = los dos lados del disco iguales; 1 = fisica real (un lado casi apagado)
 #define AR_BH_SPIN     0.55     // velocidad de giro del borde de adentro (radianes por segundo)
 #define AR_BH_BRIGHT   0.85
@@ -166,7 +167,8 @@ float BHProfile(float rr, float2 xz)
     float inner = smoothstep(AR_BH_RIN * 0.75, AR_BH_RIN * 1.15, rr);
     float re = rr * length(float2(xz.x * (AR_BH_ROUT_Z / AR_BH_ROUT), xz.y)) / max(length(xz), 1e-4);
     float outer = 1.0 - smoothstep(AR_BH_ROUT_Z * 0.35, AR_BH_ROUT_Z, re);
-    return inner * outer * pow(AR_BH_RIN / rr, 2.0);
+    float fall = rr < 8.5 ? pow(AR_BH_RIN / rr, 2.0) : pow(AR_BH_RIN / 8.5, 2.0) * pow(8.5 / rr, 1.1);   // 4.4: lejos baja mas despacio
+    return inner * outer * fall;
 }
 
 // vetas del disco: muchas capas de ruido estiradas a lo largo de la orbita
@@ -175,7 +177,7 @@ float BHDiskPattern(float rr, float rot, float seed)
     float x = rot / 6.2831853;
     float s = 0.0, a = 0.5, n = 0.0;
     float N = 10.0, fr = 1.4;
-    AR_LOOP for (int k = 0; k < 5; k++)
+    AR_LOOP for (int k = 0; k < 6; k++)   // 4.4: 6 capas (antes 5): vetas mas finas
     {
         s += a * BHNoiseP(float2(x * N + seed, rr * fr + seed * 1.7), N);
         n += a;
@@ -227,7 +229,7 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
     float3 X, Y;
     EndBasis(B, X, Y);
     float facing = dot(dir, B);
-    if (facing < 0.2) return float3(0.0, 0.0, 0.0);
+    if (facing < 0.06) return float3(0.0, 0.0, 0.0);   // 4.4: el disco llega casi a 90 grados
     float2 q = float2(dot(dir, X), dot(dir, Y)) / facing;
     float ql = length(q);
     if (ql > AR_BH_QMAX) return float3(0.0, 0.0, 0.0);
@@ -415,16 +417,16 @@ void EndPlanetData(int i, out float3 C0, out float rad, out int type, out float3
                    out float ringR, out float tilt, out int ringStyle, out float seed, out int moons, out int moonSet)
 {
     colA = float3(0.0, 0.0, 0.0); colB = colA; ringR = 0.0; tilt = 1.0; ringStyle = 0; moons = 0; moonSet = 0;
-    if (i == 0)      { C0 = float3( 0.00,  0.82, -0.57); rad = 0.064; type = 0; seed = 21.0; moons = 4; moonSet = 0; }     // Jupiter + Io, Europa, Ganimedes, Calisto
+    if (i == 0)      { C0 = float3( 0.00, -0.30, -0.954); rad = 0.064; type = 0; seed = 21.0; moons = 4; moonSet = 0; }     // Jupiter + Io, Europa, Ganimedes, Calisto
     else if (i == 1) { C0 = float3(-0.41, -0.77, -0.49); rad = 0.060; type = 1; seed = 23.0; ringR = 2.3; tilt = 0.30; moons = 2; moonSet = 4; }   // Saturno + Titan
-    else if (i == 2) { C0 = float3(-0.47,  0.87,  0.17); rad = 0.026; type = 1; seed = 1.0;  ringR = 7.0; tilt = 0.42; ringStyle = 2; }   // J1407b (anillos gigantes)
+    else if (i == 2) { C0 = float3(-0.935, -0.10, 0.338); rad = 0.026; type = 1; seed = 1.0;  ringR = 7.0; tilt = 0.42; ringStyle = 2; }   // J1407b (anillos gigantes)
     else if (i == 3) { C0 = float3( 0.60, -0.77, -0.22); rad = 0.034; type = 4; seed = 3.0;  colA = float3(0.10, 0.22, 0.75); colB = float3(0.30, 0.50, 0.95); moons = 1; moonSet = 5; }   // Neptuno + Triton
     else if (i == 4) { C0 = float3(-0.77, -0.57,  0.28); rad = 0.024; type = 3; seed = 5.0;  moons = 2; moonSet = 6; }   // Marte + Fobos, Deimos
     else if (i == 5) { C0 = float3(-0.34,  0.00, -0.94); rad = 0.044; type = 2; seed = 7.0;  moons = 1; moonSet = 7; }   // Tierra + Luna
     else if (i == 6) { C0 = float3( 0.33, -0.26,  0.91); rad = 0.024; type = 7; seed = 9.0; }   // TrES-2b
-    else if (i == 7) { C0 = float3( 0.78,  0.42, -0.45); rad = 0.040; type = 4; seed = 11.0; colA = float3(0.45, 0.78, 0.82); colB = float3(0.65, 0.90, 0.92); ringR = 1.9; tilt = 0.65; ringStyle = 1; }   // Urano
-    else if (i == 8) { C0 = float3(-0.49,  0.17,  0.85); rad = 0.034; type = 5; seed = 13.0; }   // Venus
-    else if (i == 9) { C0 = float3(-0.97,  0.17, -0.17); rad = 0.026; type = 6; seed = 15.0; }   // 55 Cancri e
+    else if (i == 7) { C0 = float3( 0.865,  0.03, -0.50); rad = 0.040; type = 4; seed = 11.0; colA = float3(0.45, 0.78, 0.82); colB = float3(0.65, 0.90, 0.92); ringR = 1.9; tilt = 0.65; ringStyle = 1; }   // Urano
+    else if (i == 8) { C0 = float3(-0.499,  0.03,  0.866); rad = 0.034; type = 5; seed = 13.0; }   // Venus
+    else if (i == 9) { C0 = float3(-0.985,  0.03, -0.173); rad = 0.026; type = 6; seed = 15.0; }   // 55 Cancri e
     else             { C0 = float3( 0.48, -0.26, -0.84); rad = 0.036; type = 8; seed = 17.0; colA = float3(0.06, 0.18, 0.62); colB = float3(0.15, 0.35, 0.85); }   // HD 189733b
 }
 
@@ -742,8 +744,25 @@ float3 EndPlanets(float3 dir, float3 c)
         float co = cos(orb), so = sin(orb);
         float3 Up = float3(0.0, 1.0, 0.0);
         float3 C = normalize(C0 * co + cross(Up, C0) * so + Up * (dot(Up, C0) * (1.0 - co)));
-        if (dot(dir, C) < 0.80) continue;
-        c = EndPlanetSystem(dir, c, C, rad * 1.25, type, colA, colB, ringR, tilt, ringStyle, seed, moons, moonSet);
+        float fd = dot(dir, C);
+        if (fd < 0.80) continue;
+        // 4.4: cerca del planeta (y sus anillos o lunas) se promedian 4 muestras por pixel: bordes y detalles sin dientes
+        float ext = rad * 1.25 * max(max(ringR, moons > 0 ? 3.4 + float(moons) : 0.0), 1.5);
+        float3 dq = dir / fd - C;
+        if (dot(dq, dq) > ext * ext)
+        {
+            c = EndPlanetSystem(dir, c, C, rad * 1.25, type, colA, colB, ringR, tilt, ringStyle, seed, moons, moonSet);
+            continue;
+        }
+        float3 PX, PY;
+        EndBasis(C, PX, PY);
+        float3 acc = float3(0.0, 0.0, 0.0);
+        AR_LOOP for (int k = 0; k < 4; k++)
+        {
+            float2 o = k == 0 ? float2(0.125, 0.375) : (k == 1 ? float2(-0.375, 0.125) : (k == 2 ? float2(0.375, -0.125) : float2(-0.125, -0.375)));
+            acc += EndPlanetSystem(normalize(dir + (PX * o.x + PY * o.y) * AR_END_PIXEL), c, C, rad * 1.25, type, colA, colB, ringR, tilt, ringStyle, seed, moons, moonSet);
+        }
+        c = acc * 0.25;
     }
     return c;
 }
