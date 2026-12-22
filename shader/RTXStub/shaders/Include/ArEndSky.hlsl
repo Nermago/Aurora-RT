@@ -12,7 +12,7 @@
 #endif
 
 #define AR_END_BH_DIR     normalize(float3(0.75, 1.0, 0.75))
-#define AR_END_BH_RS      0.288   // tamano de la sombra en el cielo (2.2: 10 % mas chico que antes)
+#define AR_END_BH_RS      0.403   // tamano de la sombra en el cielo (4.3: 40 % mas grande que 0.288; todo el agujero crece igual)
 #define AR_END_LIGHT      float3(1.0, 0.80, 0.58) * 2.4   // luz calida del agujero negro
 #define AR_END_AMBIENT    float3(0.075, 0.062, 0.050)     // relleno calido (sin morado)
 
@@ -21,9 +21,10 @@
 #define AR_BH_INC      0.06     // que tan por encima del disco lo vemos (radianes; 0 = de canto)
 #define AR_BH_ROLL     0.0      // giro del disco en el cielo
 #define AR_BH_RIN      2.4      // borde de adentro del disco
-#define AR_BH_ROUT     8.5      // borde de afuera del disco
+#define AR_BH_ROUT     21.0     // borde de afuera del disco a los lados (4.3: 2.5 veces mas largo que antes, 8.5)
+#define AR_BH_ROUT_Z   10.6     // 4.3: borde de afuera hacia atras/adelante (arcos de arriba y abajo solo un poco mas grandes)
 #define AR_BH_STEPS    220      // pasos maximos por rayo
-#define AR_BH_QMAX     2.6      // hasta donde (en el cielo) se calcula la curva de la luz
+#define AR_BH_QMAX     3.64     // hasta donde (en el cielo) se calcula la curva de la luz (4.3: x1.4 con el tamano)
 #define AR_BH_DOPPLER  0.35     // 0 = los dos lados del disco iguales; 1 = fisica real (un lado casi apagado)
 #define AR_BH_SPIN     0.55     // velocidad de giro del borde de adentro (radianes por segundo)
 #define AR_BH_BRIGHT   0.85
@@ -159,10 +160,12 @@ float3 EndRot(float3 v, float3 a, float ang)
 }
 
 // ------------------------------------------------------------------ agujero negro
-float BHProfile(float rr)
+// xz = punto en el disco (solo su direccion importa): el borde de afuera es un ovalo, largo a los lados (x)
+float BHProfile(float rr, float2 xz)
 {
     float inner = smoothstep(AR_BH_RIN * 0.75, AR_BH_RIN * 1.15, rr);
-    float outer = 1.0 - smoothstep(AR_BH_ROUT * 0.35, AR_BH_ROUT, rr);
+    float re = rr * length(float2(xz.x * (AR_BH_ROUT_Z / AR_BH_ROUT), xz.y)) / max(length(xz), 1e-4);
+    float outer = 1.0 - smoothstep(AR_BH_ROUT_Z * 0.35, AR_BH_ROUT_Z, re);
     return inner * outer * pow(AR_BH_RIN / rr, 2.0);
 }
 
@@ -198,7 +201,7 @@ float4 BHDisk(float3 hp, float3 vdir, float t)
     float turb = BHDiskPattern(rr, phi - om * t1 * P, 0.0) * w1 + BHDiskPattern(rr, phi - om * t2 * P, 13.0) * (1.0 - w1);
     turb = saturate((turb - 0.5) * 1.8 + 0.5);
     float ringy = 0.80 + 0.20 * sin(rr * 7.0 + turb * 5.0);
-    float dens = BHProfile(rr) * (0.20 + 1.6 * turb * turb) * ringy;
+    float dens = BHProfile(rr, hp.xz) * (0.20 + 1.6 * turb * turb) * ringy;
     // Doppler: el lado que viene hacia ti brilla mas y se ve mas blanco
     float beta = min(sqrt(0.5 / max(rr - 1.0, 0.3)), 0.7);
     float3 tang = float3(-hp.z, 0.0, hp.x) / rr;
@@ -257,11 +260,11 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
         // neblina alrededor del disco
         float rp = length(p.xz);
         float hh = 0.05 + 0.02 * rp;
-        float hz = exp(-(p.y * p.y) / (hh * hh)) * BHProfile(max(rp, 0.5));
+        float hz = exp(-(p.y * p.y) / (hh * hh)) * BHProfile(max(rp, 0.5), p.xz);
         emis += float3(1.0, 0.55, 0.24) * (hz * dt * AR_BH_HAZE * T);
         // 3.3: resplandor: una neblina mucho mas ancha y suave que sigue la forma del disco (y su arco por la lente)
         float gw = 0.35 + 0.10 * rp;
-        float gl = exp(-(p.y * p.y) / (gw * gw)) * BHProfile(max(rp, AR_BH_RIN * 0.9));
+        float gl = exp(-(p.y * p.y) / (gw * gw)) * BHProfile(max(rp, AR_BH_RIN * 0.9), p.xz);
         emis += float3(1.0, 0.62, 0.30) * (gl * dt * AR_BH_GLOW * T);
         // cruce con el disco
         if (p.y * pn.y < 0.0)
@@ -289,7 +292,7 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
         float aStrong = -log(max(bimp / 2.598 - 1.0, 1e-4)) - 0.4002;
         aWeak *= 0.35;   // mas suave que la fisica lejos del agujero (si no, las estrellas se estiran en circulos por todo el cielo)
         float ang = 0.5 * (aWeak + aStrong + sqrt((aWeak - aStrong) * (aWeak - aStrong) + 0.09));
-        ang *= 1.0 - smoothstep(0.9, 2.0, ql);
+        ang *= 1.0 - smoothstep(1.26, 2.8, ql);   // 4.3: x1.4 con el tamano del agujero
         float3 axW = cross(dir, B);
         float sa = length(axW);
         if (sa > 1e-5) bent = normalize(EndRot(dir, axW / sa, ang));
@@ -748,7 +751,7 @@ float3 EndPlanets(float3 dir, float3 c)
 // ------------------------------------------------------------------ todo junto
 float3 EndBackground(float3 dir)
 {
-    float3 c = EndStars(dir) + EndNebula(dir) + EndGalaxy(dir);
+    float3 c = EndStars(dir) + EndNebula(dir);   // 4.3: sin galaxia (pedido)
     return EndPlanets(dir, c);
 }
 

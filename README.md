@@ -9,7 +9,7 @@ Shader para **Minecraft Bedrock con RTX** (Windows). Se aplica **encima de un pr
 - **Luz en la mano**: antorchas, faroles (también los de cobre y de almas), fogatas, vara del End, piedra luminosa, ranaluz, calabaza iluminada, velas y más alumbran a tu alrededor con su color, en primera y en tercera persona.
 - **Arcoíris** cuando llueve de día y **auroras boreales** de noche en biomas nevados (con el pack Aurora RT – Texturas).
 - **Nubes reflejadas** en el agua y en los bloques lisos.
-- **El End renovado**: agujero negro animado, galaxia que gira, nebulosa y planetas reales con sus lunas.
+- **El End renovado**: agujero negro gigante animado con su disco brillante, nebulosa y planetas reales con sus lunas.
 - Portal del End con estrellas.
 
 La luz y las sombras las hace el RTX original (o el preset de BetterRTX que tengas). Aurora RT solo cambia el último paso de la imagen y pone todo lo de arriba encima.
@@ -66,7 +66,7 @@ A shader for **Minecraft Bedrock RTX** (Windows). It runs **on top of a BetterRT
 - **Held light**: torches, lanterns (copper and soul too), campfires, end rods, glowstone, froglights, jack o'lanterns, candles and more light up your surroundings in their own color, in first and third person.
 - **Rainbows** in daytime rain and **northern lights** at night in snowy biomes (with the Aurora RT – Textures pack).
 - **Clouds reflected** in water and smooth blocks.
-- **A new End**: animated black hole, spinning galaxy, nebula and real planets with their moons.
+- **A new End**: huge animated black hole with its glowing disk, nebula and real planets with their moons.
 - End portal filled with stars.
 
 Lighting and shadows come from vanilla RTX (or your BetterRTX preset). Aurora RT only replaces the final image pass and adds everything above on top.
