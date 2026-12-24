@@ -19,7 +19,7 @@
 // --- agujero negro (unidades: radio del horizonte = 1) ---
 #define AR_BH_CAM_D    110.0    // que tan lejos esta la "camara" del agujero (4.4: mas lejos que el borde del disco; el tamano en el cielo no cambia)
 #define AR_BH_INC      0.06     // que tan por encima del disco lo vemos (radianes; 0 = de canto)
-#define AR_BH_ROLL     0.0      // giro del disco en el cielo
+#define AR_BH_ROLL     0.40     // giro del disco en el cielo (4.6: en diagonal, sube a la derecha, como la referencia)
 #define AR_BH_RIN      2.4      // borde de adentro del disco
 #define AR_BH_ROUT     84.0     // borde de afuera del disco a los lados (4.4: 4 veces la 4.3 (21); 4.2: 8.5)
 #define AR_BH_ROUT_Z   10.6     // 4.3: borde de afuera hacia atras/adelante (arcos de arriba y abajo solo un poco mas grandes)
@@ -314,10 +314,12 @@ float3 BHBand(float3 dir, out float a)
     float3 B = AR_END_BH_DIR;
     float3 X, Y;
     EndBasis(B, X, Y);
+    float cr = cos(AR_BH_ROLL), sr = sin(AR_BH_ROLL);   // 4.6: el mismo giro que el disco de BHTrace
+    float3 Xr = X * cr - Y * sr, Yr = X * sr + Y * cr;
     float fb = dot(dir, B);
-    float s = atan2(dot(dir, X), fb);          // a lo largo de la banda (0 = agujero)
+    float s = atan2(dot(dir, Xr), fb);         // a lo largo de la banda (0 = agujero)
     float u = abs(s);
-    float v = asin(clamp(dot(dir, Y), -1.0, 1.0)) - 0.025;   // un poco arriba: junto a la franja del disco real
+    float v = asin(clamp(dot(dir, Yr), -1.0, 1.0)) - 0.025;   // un poco arriba: junto a la franja del disco real
     float w = AR_BH_BAND_W0 + AR_BH_BAND_W1 * u * u;
     float g = exp(-(v * v) / (w * w));
     float t = g_view.time;
@@ -454,14 +456,14 @@ void EndPlanetData(int i, out float3 C0, out float rad, out int type, out float3
     colA = float3(0.0, 0.0, 0.0); colB = colA; ringR = 0.0; tilt = 1.0; ringStyle = 0; moons = 0; moonSet = 0;
     if (i == 0)      { C0 = float3( 0.00, -0.30, -0.954); rad = 0.064; type = 0; seed = 21.0; moons = 4; moonSet = 0; }     // Jupiter + Io, Europa, Ganimedes, Calisto
     else if (i == 1) { C0 = float3(-0.41, -0.77, -0.49); rad = 0.060; type = 1; seed = 23.0; ringR = 2.3; tilt = 0.30; moons = 2; moonSet = 4; }   // Saturno + Titan
-    else if (i == 2) { C0 = float3(-0.935, -0.10, 0.338); rad = 0.026; type = 1; seed = 1.0;  ringR = 7.0; tilt = 0.42; ringStyle = 2; }   // J1407b (anillos gigantes)
+    else if (i == 2) { C0 = float3(-0.033, 0.999, 0.012); rad = 0.026; type = 1; seed = 1.0;  ringR = 7.0; tilt = 0.42; ringStyle = 2; }   // J1407b (anillos gigantes)
     else if (i == 3) { C0 = float3( 0.60, -0.77, -0.22); rad = 0.034; type = 4; seed = 3.0;  colA = float3(0.10, 0.22, 0.75); colB = float3(0.30, 0.50, 0.95); moons = 1; moonSet = 5; }   // Neptuno + Triton
     else if (i == 4) { C0 = float3(-0.77, -0.57,  0.28); rad = 0.024; type = 3; seed = 5.0;  moons = 2; moonSet = 6; }   // Marte + Fobos, Deimos
-    else if (i == 5) { C0 = float3(-0.34,  0.00, -0.94); rad = 0.044; type = 2; seed = 7.0;  moons = 1; moonSet = 7; }   // Tierra + Luna
+    else if (i == 5) { C0 = float3(-0.331, -0.225, -0.916); rad = 0.044; type = 2; seed = 7.0;  moons = 1; moonSet = 7; }   // Tierra + Luna
     else if (i == 6) { C0 = float3( 0.33, -0.26,  0.91); rad = 0.024; type = 7; seed = 9.0; }   // TrES-2b
-    else if (i == 7) { C0 = float3( 0.865,  0.03, -0.50); rad = 0.040; type = 4; seed = 11.0; colA = float3(0.45, 0.78, 0.82); colB = float3(0.65, 0.90, 0.92); ringR = 1.9; tilt = 0.65; ringStyle = 1; }   // Urano
-    else if (i == 8) { C0 = float3(-0.499,  0.03,  0.866); rad = 0.034; type = 5; seed = 13.0; }   // Venus
-    else if (i == 9) { C0 = float3(-0.985,  0.03, -0.173); rad = 0.026; type = 6; seed = 15.0; }   // 55 Cancri e
+    else if (i == 7) { C0 = float3( 0.643, -0.669, -0.372); rad = 0.040; type = 4; seed = 11.0; colA = float3(0.45, 0.78, 0.82); colB = float3(0.65, 0.90, 0.92); ringR = 1.9; tilt = 0.65; ringStyle = 1; }   // Urano
+    else if (i == 8) { C0 = float3(-0.456, -0.407, 0.792); rad = 0.034; type = 5; seed = 13.0; }   // Venus
+    else if (i == 9) { C0 = float3(-0.92, -0.358, -0.161); rad = 0.026; type = 6; seed = 15.0; }   // 55 Cancri e
     else             { C0 = float3( 0.48, -0.26, -0.84); rad = 0.036; type = 8; seed = 17.0; colA = float3(0.06, 0.18, 0.62); colB = float3(0.15, 0.35, 0.85); }   // HD 189733b
 }
 

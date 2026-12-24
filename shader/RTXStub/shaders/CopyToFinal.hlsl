@@ -429,8 +429,8 @@ void ArHandScan(uint gi)
     GroupMemoryBarrierWithGroupSync();
     if (gi == 0)
     {
-        float n = 0, nc = 0, nw = 0, ng = 0, nd = 0, nb = 0, nt1 = 0, nt2 = 0, ngr = 0, emax = 0, mx = 0;
-        float3 alb = 0, nax = 0;
+        float n = 0, nc = 0, nw = 0, ng = 0, nd = 0, nb = 0, nt1 = 0, nt2 = 0, ngr = 0, emax = 0, esum = 0, mx = 0;
+        float3 alb = 0;
         uint seen[(AR_HAND_KEYS + 31) / 32];
         [unroll] for (uint s0 = 0; s0 < (AR_HAND_KEYS + 31) / 32; s0++) seen[s0] = 0;
         if (tgt != 0)
@@ -442,7 +442,6 @@ void ArHandScan(uint gi)
                 if (gs_hk[i] != 0) seen[(gs_hk[i] - 1) >> 5] |= 1u << ((gs_hk[i] - 1) & 31);
                 float3 c = ToLinear(gs_hc[i].rgb);
                 float L = Luma(c);
-                uint ax = h >> 28; nax += float3(ax == 0, ax == 1, ax == 2);
                 n += 1.0; alb += c; mx = max(mx, L);
                 if (L > 0.85 && c.r > 0.9 && c.g > 0.75) nc += 1.0;                                 // casi blanco amarillento
                 else if (c.r > 0.9 && c.g > 0.5 && c.b < 0.6 * c.r && L > 0.55) nw += 1.0;          // brillo calido
@@ -453,6 +452,7 @@ void ArHandScan(uint gi)
                 if (c.r > 0.95 && c.g > 0.95 && c.b > 0.2) nt2 += 1.0;                              // llama: amarillo palido o blanco
                 if (Max3(c) - min(min(c.r, c.g), c.b) < 0.15 * Max3(c)) ngr += 1.0;                 // gris (piedra de una mena)
                 emax = max(emax, gs_hc[i].a);
+                esum += gs_hc[i].a;
             }
         }
         // 3.9: texturas de los bloques del mundo: se recuerdan las 2 ultimas distintas (puede haber mas de una hoja de texturas)
@@ -472,8 +472,6 @@ void ArHandScan(uint gi)
         {   // reglas generales (packs con otras texturas, linterna de mar, magma...)
             float3 mAlb = alb / n;
             atlas = (texA == 0.0 && texB == 0.0) ? 0.0 : (((float)tt1 == texA || (float)tt1 == texB) ? 1.0 : 2.0);   // 0 = no se sabe, 1 = bloques, 2 = otra
-            // es un bloque: usa la textura de los bloques, o se le ven bien 2 caras (un objeto plano casi solo ensena una)
-            bool block = atlas == 1.0 || (n - Max3(nax)) / n > 0.25;
             float dm = 1.0; int bm = 0;
             [unroll] for (int b = 0; b < 7; b++)
             {   // en las ranas se ven lado y tapa a la vez: tambien cuenta la mezcla de los dos
@@ -484,10 +482,13 @@ void ArHandScan(uint gi)
             // 1 antorcha (colores de llama), 3 calabaza / piedra luminosa / hongo, 4 lampara de redstone, 5 linterna de mar y ranas,
             // 6 brillo que da el pack (solo bloques)
             if (nt1 > 0.0 && nt2 > 0.0 && atlas != 2.0) { rule = 1.0; L4 = float4(warm, 1.0); }
-            else if (block && nw >= 0.03 * n && nc >= 1.0 && nd >= 1.0 && ng < 0.1 * n && ngr < 0.15 * n) { rule = 3.0; L4 = float4(warm, 1.0); }
-            else if (block && nw >= 0.05 * n && nd >= 0.25 * n && nb >= 0.4 * n && mx < 0.8 && ng < 0.05 * n) { rule = 4.0; L4 = float4(warm, 1.0); }
-            else if (block && dm < 0.03) { rule = 5.0; float3 bc = kArBlockM[bm]; L4 = float4(lerp(bc / Max3(bc), 1.0, 0.2), 1.0); }
-            else if (atlas == 1.0 && emax >= 0.08) { rule = 6.0; L4 = float4(lerp(mAlb / max(Max3(mAlb), 0.05), warm, 0.4), 1.0); }
+            // 4.6: 3 y 4 solo con la textura de bloques y brillo del pack (el oro, el catalejo y las pepitas pasaban por sus colores)
+            else if (atlas == 1.0 && esum >= 0.05 * n && nw >= 0.03 * n && nc >= 1.0 && nd >= 1.0 && ng < 0.1 * n && ngr < 0.15 * n) { rule = 3.0; L4 = float4(warm, 1.0); }
+            else if (atlas == 1.0 && esum >= 0.05 * n && nw >= 0.05 * n && nd >= 0.25 * n && nb >= 0.4 * n && mx < 0.8 && ng < 0.05 * n) { rule = 4.0; L4 = float4(warm, 1.0); }
+            else if (atlas == 1.0 && esum >= 0.05 * n && dm < 0.03) { rule = 5.0;   // 4.6: con brillo del pack (bloques amarillos parecidos a la rana ocre)
+                float3 bc = kArBlockM[bm]; L4 = float4(lerp(bc / Max3(bc), 1.0, 0.2), 1.0); }
+            else if (atlas == 1.0 && esum >= 0.08 * n) { rule = 6.0;   // 4.6: promedio (las menas tienen puntitos de 0.165 y pasaban)
+            L4 = float4(lerp(mAlb / max(Max3(mAlb), 0.05), warm, 0.4), 1.0); }
         }
         if (rule > 0.0)
         {
