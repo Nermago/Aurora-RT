@@ -26,11 +26,15 @@
 #define AR_BH_STEPS    320      // pasos maximos por rayo (4.4: disco mas largo)
 #define AR_BH_QMAX     14.0     // hasta donde (en el cielo) se calcula la curva de la luz (4.4: hasta la punta del disco)
 #define AR_END_PIXEL   0.0013   // 4.4: tamano de un pixel en el cielo (pantalla 1080p, ~70 grados) para suavizar los planetas
-#define AR_BH_DOPPLER  0.35     // 0 = los dos lados del disco iguales; 1 = fisica real (un lado casi apagado)
+#define AR_BH_DOPPLER  0.12     // 0 = los dos lados del disco iguales; 1 = fisica real (un lado casi apagado)
 #define AR_BH_SPIN     0.55     // velocidad de giro del borde de adentro (radianes por segundo)
 #define AR_BH_BRIGHT   0.85
 #define AR_BH_HAZE     0.0       // neblina brillante alrededor del disco (le da grosor)
 #define AR_BH_GLOW     0.012     // 3.3: resplandor calido alrededor del disco (lo que alumbra la dimension)
+#define AR_BH_BAND     2.4      // 4.5: banda de polvo del disco por delante (como en la imagen de referencia), brillo
+#define AR_BH_BAND_W0  0.022    // 4.5: grosor de la banda junto al agujero (radianes)
+#define AR_BH_BAND_W1  0.11     // 4.5: cuanto se ensancha hacia los lados (como si estuvieramos cerca)
+#define AR_BH_HALO     0.07     // 4.5: resplandor blanco alrededor del aro
 #define AR_BH_ZOOM     ((2.598 / AR_BH_CAM_D) / AR_END_BH_RS)
 
 // ------------------------------------------------------------------ ruido
@@ -202,8 +206,8 @@ float4 BHDisk(float3 hp, float3 vdir, float t)
     float w1 = 1.0 - abs(2.0 * t1 - 1.0);
     float turb = BHDiskPattern(rr, phi - om * t1 * P, 0.0) * w1 + BHDiskPattern(rr, phi - om * t2 * P, 13.0) * (1.0 - w1);
     turb = saturate((turb - 0.5) * 1.8 + 0.5);
-    float ringy = 0.80 + 0.20 * sin(rr * 7.0 + turb * 5.0);
-    float dens = BHProfile(rr, hp.xz) * (0.20 + 1.6 * turb * turb) * ringy;
+    float ringy = 0.92 + 0.08 * sin(rr * 7.0 + turb * 5.0);
+    float dens = BHProfile(rr, hp.xz) * (0.55 + 0.9 * turb) * ringy;   // 4.5: vetas mas suaves (aro liso y brillante)
     // Doppler: el lado que viene hacia ti brilla mas y se ve mas blanco
     float beta = min(sqrt(0.5 / max(rr - 1.0, 0.3)), 0.7);
     float3 tang = float3(-hp.z, 0.0, hp.x) / rr;
@@ -213,8 +217,8 @@ float4 BHDisk(float3 hp, float3 vdir, float t)
     float sh = dop * gz;
     float boost = lerp(1.0, sh * sh * sh, AR_BH_DOPPLER);
     // color por temperatura: blanco-amarillo por dentro, naranja, rojo por fuera
-    float temp = saturate(pow(AR_BH_RIN / rr, 1.2) * (0.80 + 0.45 * AR_BH_DOPPLER * (sh - 0.8)));
-    float3 cHot = float3(1.0, 0.92, 0.80), cMid = float3(1.0, 0.60, 0.24), cCold = float3(0.70, 0.22, 0.06);
+    float temp = saturate(pow(AR_BH_RIN / rr, 0.7) * (0.95 + 0.45 * AR_BH_DOPPLER * (sh - 0.8)));
+    float3 cHot = float3(1.0, 0.97, 0.93), cMid = float3(1.0, 0.80, 0.58), cCold = float3(0.88, 0.48, 0.22);   // 4.5: blanco-crema como la referencia
     float3 c = temp > 0.5 ? lerp(cMid, cHot, temp * 2.0 - 1.0) : lerp(cCold, cMid, temp * 2.0);
     return float4(c * (dens * boost * 2.6), saturate(dens * 1.8));
 }
@@ -300,6 +304,37 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
         if (sa > 1e-5) bent = normalize(EndRot(dir, axW / sa, ang));
     }
     return emis * AR_BH_BRIGHT;
+}
+
+// 4.5: banda de polvo del disco que pasa por delante (blanca junto al agujero, naranja y polvosa a los lados, se
+// ensancha hacia los lados) + resplandor alrededor del aro. Se mide en angulos del cielo, no en la tangente: asi
+// la banda sigue gruesa hasta el horizonte. a = cuanto tapa lo de atras.
+float3 BHBand(float3 dir, out float a)
+{
+    float3 B = AR_END_BH_DIR;
+    float3 X, Y;
+    EndBasis(B, X, Y);
+    float fb = dot(dir, B);
+    float s = atan2(dot(dir, X), fb);          // a lo largo de la banda (0 = agujero)
+    float u = abs(s);
+    float v = asin(clamp(dot(dir, Y), -1.0, 1.0)) - 0.025;   // un poco arriba: junto a la franja del disco real
+    float w = AR_BH_BAND_W0 + AR_BH_BAND_W1 * u * u;
+    float g = exp(-(v * v) / (w * w));
+    float t = g_view.time;
+    float n1 = PFbm(float2(s * 16.0 - t * 0.004, v / w * 1.3), 5);     // vetas a lo largo
+    float n2 = PFbm(float2(s * 4.0 + 7.0, v / w * 0.5 + 3.0), 4);      // nubes de polvo grandes
+    float dust = saturate((n1 - 0.25) * 1.6) * (0.45 + 1.1 * n2 * n2);
+    float fade = 1.0 - smoothstep(1.0, 1.3, u);   // se apaga antes del horizonte: asi no tapa los planetas de abajo
+    float I = AR_BH_BAND * exp(-u * 1.7) * fade;
+    float3 col = lerp(float3(1.0, 0.96, 0.90), float3(0.92, 0.52, 0.24), smoothstep(0.12, 0.85, u));
+    col *= lerp(0.55, 1.05, n2);
+    a = saturate(g * (0.25 + 0.75 * dust) * fade);
+    float3 c = col * (g * (0.25 + dust) * I);
+    // resplandor: blanco por fuera del aro, gris azulado dentro de la sombra (como en la referencia)
+    float x = acos(clamp(fb, -1.0, 1.0)) / atan(AR_END_BH_RS);
+    float3 halo = x > 1.0 ? float3(1.0, 0.94, 0.86) * exp(-(x - 1.0) * 2.0)
+                          : float3(0.30, 0.34, 0.45) * (0.25 + 0.75 * x * x * x * x);
+    return c + halo * AR_BH_HALO;
 }
 
 // ------------------------------------------------------------------ estrellas
@@ -780,7 +815,9 @@ float3 EndSky(float3 dir)
     float3 bent;
     float3 c = BHTrace(dir, T, bent);
     if (T > 0.003) c += EndBackground(bent) * T;
-    return c;
+    float ba;
+    float3 band = BHBand(dir, ba);   // 4.5: por delante de todo
+    return band + c * (1.0 - ba);
 }
 
 // version barata (reflejos y luz rebotada): solo el brillo general y el resplandor del agujero
