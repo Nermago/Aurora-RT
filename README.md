@@ -37,6 +37,14 @@ La luz y las sombras las hace el RTX original (o el preset de BetterRTX que teng
 </tr>
 </table>
 
+### Auroras boreales / Northern lights
+
+<table>
+<tr>
+<td align="center"><img src="imagenes/aurora-boreal.gif" alt="Auroras boreales de noche / Northern lights at night"><br>Auroras boreales de noche / Northern lights at night</td>
+</tr>
+</table>
+
 ### Nubes 3D / 3D clouds
 
 <table>
