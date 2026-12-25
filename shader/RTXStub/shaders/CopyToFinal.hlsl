@@ -142,7 +142,7 @@ float3 ArPriorDir() { return normalize(float3(0.3, 0.35, 0.1)); }
 // arriba a la izquierda; se comprueba con un numero fijo y el numero de cuadro (si el juego lo borra o lo usa, no se cree).
 // 3.8: comprobado en el juego (fila 17 = 11)
 #define AR_MEM_MAGIC 4242.5
-#define AR_MEM_N 15
+#define AR_MEM_N 17   // 15 y 16: color del cielo bajo el horizonte
 groupshared bool   gs_memOK;
 // 0: altura real, magia, cuadro, tiempo | 1: inicio de la lluvia (s, -1 = no llueve), aurora 0..1, textura de los bloques + 1, magia
 // 2: luz de mano rgb + fuerza | 3: posicion de la mano (desde la camara), ultima vez que se reconocio | 4: panel (filas 12 y 18), 2a textura de bloques + 1, textura encendida
@@ -554,9 +554,20 @@ void ArHandLightGroup(uint gi, bool writer)
 float ArSunQuadW(float3 d)  { return smoothstep(0.899, 0.951, dot(d, getTrueDirectionToSun())); }    // 26 a 18 grados
 float ArMoonQuadW(float3 d) { return smoothstep(0.961, 0.985, dot(d, getTrueDirectionToMoon())); }   // 16 a 10 grados
 float ArSkyBin(float y) { return sqrt(saturate(y / 0.8)) * 6.0; }   // 7 alturas, mas juntas cerca del horizonte
+// Desde muy arriba se ve cielo bajo el horizonte, mucho mas oscuro: 2 alturas mas (7: y = -0.12, 8: y = -0.5)
+float ArSkyBinLow(float y) { return 7.0 + saturate((-y - 0.12) / 0.38); }
+int ArSkyMem(int b) { return b < 7 ? 7 + b : 8 + b; }   // la 14 es de la mano
 // Color del cielo del juego a esa altura, sin el sol ni la luna (lo mide ArSkyScaleGroup)
 float3 ArGameSky(float y, float3 fallback)
 {
+    if (y < 0.0)
+    {
+        float3 h = gs_mem[7].rgb, l0 = gs_mem[15].rgb, l1 = gs_mem[16].rgb;
+        if (Luma(l0) <= 0.0) l0 = l1;
+        if (Luma(l1) <= 0.0) l1 = l0;
+        if (Luma(h) <= 0.0 || Luma(l0) <= 0.0) return fallback;
+        return y > -0.12 ? lerp(h, l0, -y / 0.12) : lerp(l0, l1, ArSkyBinLow(y) - 7.0);
+    }
     float t = ArSkyBin(y);
     uint a = min(uint(t), 5u);
     float3 c0 = gs_mem[7 + a].rgb, c1 = gs_mem[8 + a].rgb;
@@ -577,7 +588,7 @@ float3 ArSunMoon(float3 d)
     float maria = Fbm(float2(dot(d, mt), dot(d, cross(m, mt))) * 420.0 + 3.1);
     c += (float3(0.80, 0.84, 0.95) * lerp(1.1, 0.55, smoothstep(0.42, 0.68, maria)) * (1.0 - 0.35 * saturate(r2 / 0.00105)) * 0.17 * mdisc
           + float3(0.10, 0.14, 0.25) * (pow(md, 400.0) * 0.06 + pow(md, 90.0) * 0.02)) * ArMoonQuadW(d);
-    return c * (1.0 - ArRainLevel());
+    return c * ((1.0 - ArRainLevel()) * smoothstep(-0.10, -0.02, d.y));   // bajo el horizonte no se ven (volando muy alto)
 }
 
 void ArSkyScaleGroup(uint gi, bool writer)
@@ -589,7 +600,7 @@ void ArSkyScaleGroup(uint gi, bool writer)
         float2 jt = frac(float(g_view.frameCount & 1023) * float2(0.7549, 0.5698) + 0.5);   // 4.1: cada cuadro mira otros puntos (todas las alturas)
         int2 q = clamp(int2((float2(gi & 15, gi >> 4) + jt) / 16.0 * float2(res)), int2(0, 0), res - 1);
         float3 dq = ArCameraDir(float2(q));
-        bool low = dq.y > -0.02;
+        bool low = dq.y > -0.02 || dq.y < -0.12;
         gs_sky[gi] = float4(0, 0, 0, -1.0);
         float w = smoothstep(0.05, 0.20, dq.y);
         w *= 1.0 - smoothstep(AR_HYB_SUNQUAD_COS - 0.06, AR_HYB_SUNQUAD_COS, max(dot(dq, getTrueDirectionToSun()), dot(dq, getTrueDirectionToMoon())));
@@ -601,7 +612,7 @@ void ArSkyScaleGroup(uint gi, bool writer)
             else
             {
                 float3 vc = ArVanillaColor(q);
-                if (ArFinite3(vc) && Luma(vc) > 1e-6 && ArSunQuadW(dq) + ArMoonQuadW(dq) <= 0.0) gs_sky[gi] = float4(vc, ArSkyBin(dq.y));
+                if (ArFinite3(vc) && Luma(vc) > 1e-6 && ArSunQuadW(dq) + ArMoonQuadW(dq) <= 0.0) gs_sky[gi] = float4(vc, dq.y < -0.12 ? ArSkyBinLow(dq.y) : ArSkyBin(dq.y));
                 v = Luma(vc) / max(Luma(SkyBase(dq)), 1e-5);
                 if (!(v > 1e-6) || isinf(v)) w = 0.0;
             }
@@ -630,9 +641,9 @@ void ArSkyScaleGroup(uint gi, bool writer)
             }
             else gs_mem[6] = float4(lk, m.y, m.z, 0.0);
             // 4.1: color del cielo del juego por altura; cuentan mas los puntos cercanos al sol / la luna (el atardecer no es parejo)
-            [loop] for (int b = 0; b < 7; b++)
+            [loop] for (int b = 0; b < 9; b++)
             {
-                float4 mb = gs_memOK ? gs_mem[7 + b] : float4(0, 0, 0, 0), a = 0.0;
+                float4 mb = gs_memOK ? gs_mem[ArSkyMem(b)] : float4(0, 0, 0, 0), a = 0.0;
                 [loop] for (int j = 0; j < 256; j++)
                 {
                     if (gs_sky[j].w < 0.0) continue;
@@ -646,7 +657,7 @@ void ArSkyScaleGroup(uint gi, bool writer)
                     float dts = clamp(now - gs_mem[0].w, 0.0, 0.25);
                     mb = float4(fresh ? lerp(mb.rgb, a.rgb / a.w, 1.0 - exp(-dts / 0.4)) : a.rgb / a.w, now);
                 }
-                gs_mem[7 + b] = mb;
+                gs_mem[ArSkyMem(b)] = mb;
             }
             [unroll] for (int b1 = 1; b1 < 7; b1++) if (Luma(gs_mem[7 + b1].rgb) <= 0.0) gs_mem[7 + b1].rgb = gs_mem[6 + b1].rgb;   // altura sin ver: la vecina
             [unroll] for (int b2 = 5; b2 >= 0; b2--) if (Luma(gs_mem[7 + b2].rgb) <= 0.0) gs_mem[7 + b2].rgb = gs_mem[8 + b2].rgb;
@@ -1356,7 +1367,7 @@ void CopyToFinal(
         // 4.9: lo que el cielo del juego tiene de mas sobre su color normal a esa altura = rayos de sol y bruma de la niebla del
         // pack. Al pasar al azul de Aurora (dayW) se borraban: se vuelven a sumar (fuera del cuadro del sol, que no debe volver)
         float3 fogEx = max(col - ArGameSky(d.y, col), 0.0) * (1.0 - quadW);
-        if (quadW > 0.0) col = lerp(col, ArGameSky(d.y, base), quadW) + ArSunMoon(d) * gs_scale;
+        if (quadW > 0.0) col = lerp(col, ArGameSky(d.y, d.y < 0.0 ? col : base), quadW) + ArSunMoon(d) * gs_scale;
         float3 tint = 1.0;
         if (glass)
         {   // detras de vidrio: el juego ya lo tine; algunos packs lo dibujan negro
