@@ -28,6 +28,7 @@
 #define AR_WAVE_TINT      0.45    // 4.0: antes 1.2 (el agua se ve mas transparente). 3.3: olas de cerca un poco mas claras/oscuras (se multiplica: sirve con cualquier pack)
 #define AR_WAVE_RAIN      2.5     // 3.3: gotas de lluvia en el mar y los lagos (fuerza de los circulos)
 #define AR_HYB_WET_SAND   0.68    // 3.3: arena, arena roja, esponja mojadas: mas oscuras (no hacen charco)
+#define AR_HYB_FOG_KEEP   1.0    // 4.9: rayos de sol y bruma del pack de niebla (Enhanced Fog...) que se conservan sobre el cielo de Aurora
 #define AR_HYB_GODRAY_K   1.0    // fuerza de los rayos de sol y el destello (ajustar con capturas)
 #define AR_HYB_END_K      1.0    // brillo del End (ajustar con capturas)
 #define AR_SKY_PRIOR_K    1.8    // 5 dic: escala del color de cielo del juego (calibrar con los numeros de vision nocturna)
@@ -1352,6 +1353,9 @@ void CopyToFinal(
         // 4.1: el sol y la luna del juego son un cuadro de 32 pixeles (al amanecer y al atardecer se veia gigante): se tapan con
         // el color del propio cielo del juego a esa altura y encima va el sol / la luna redondos
         float quadW = glass ? 0.0 : max(ArSunQuadW(d), ArMoonQuadW(d));
+        // 4.9: lo que el cielo del juego tiene de mas sobre su color normal a esa altura = rayos de sol y bruma de la niebla del
+        // pack. Al pasar al azul de Aurora (dayW) se borraban: se vuelven a sumar (fuera del cuadro del sol, que no debe volver)
+        float3 fogEx = max(col - ArGameSky(d.y, col), 0.0) * (1.0 - quadW);
         if (quadW > 0.0) col = lerp(col, ArGameSky(d.y, base), quadW) + ArSunMoon(d) * gs_scale;
         float3 tint = 1.0;
         if (glass)
@@ -1360,6 +1364,7 @@ void CopyToFinal(
             tint = saturate(col / max(base, 1e-6));
         }
         float3 c = lerp(col, base, dayW);
+        if (ArFinite3(fogEx)) c += fogEx * (dayW * AR_HYB_FOG_KEEP);
         if (g_arAuroraK > 0.001) c += ArAurora(d) * (g_arAuroraK * gs_scale) * tint;
         c += ArRainbow(d, sunD) * (max(Luma(base), 0.08 * gs_scale) * 4.0) * tint;
         float cT;
