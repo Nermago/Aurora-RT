@@ -141,12 +141,12 @@ float3 ArPriorDir() { return normalize(float3(0.3, 0.35, 0.1)); }
 // arriba a la izquierda; se comprueba con un numero fijo y el numero de cuadro (si el juego lo borra o lo usa, no se cree).
 // 3.8: comprobado en el juego (fila 17 = 11)
 #define AR_MEM_MAGIC 4242.5
-#define AR_MEM_N 14
+#define AR_MEM_N 15
 groupshared bool   gs_memOK;
 // 0: altura real, magia, cuadro, tiempo | 1: inicio de la lluvia (s, -1 = no llueve), aurora 0..1, textura de los bloques + 1, magia
 // 2: luz de mano rgb + fuerza | 3: posicion de la mano (desde la camara), ultima vez que se reconocio | 4: panel (filas 12 y 18), 2a textura de bloques + 1, textura encendida
 // 5: ultima regla que reconocio el objeto, panel (fila 3) | 6: brillo del cielo (log), ultima vez que se vio, 1 = vale
-// 7..13: color del cielo del juego a 7 alturas (rgb, tiempo; negro = aun no se ha visto)
+// 7..13: color del cielo del juego a 7 alturas (rgb, tiempo; negro = aun no se ha visto) | 14: colores de la mano vistos (4.7)
 groupshared float4 gs_mem[AR_MEM_N];
 float ArMemFrame() { return float(g_view.frameCount & 0xFFFFF); }
 bool ArMemDims() { uint w, h; outputBufferReferencePathTracer.GetDimensions(w, h); return w >= AR_MEM_N && h >= 1; }
@@ -199,8 +199,11 @@ void ArMemWeather()
 // 2) tercera persona: al centro, a traves del cuerpo (el brazo y la capa tapan el objeto), 3) y 4) solo ese objeto, de cerca.
 // shortcut: los colores son los del juego (o de packs con la textura original); con un pack que los repinte solo quedan las
 // reglas generales de abajo
-#define AR_HAND_ENTRIES 17
-#define AR_HAND_KEYS    79
+#define AR_HAND_ENTRIES 18
+#define AR_HAND_KEYS    85
+#define AR_HAND_W       ((AR_HAND_KEYS + 19) / 20)   // grupos de 20 colores (se guardan como numeros enteros en la memoria)
+#define AR_HAND_WIN     0.6   // 4.7: los colores vistos se juntan durante este tiempo (la llama casi no se ve en un solo cuadro)
+#define AR_HAND_HOLD    1.0   // 4.7: segundos que sigue encendido sin reconocerlo, si el mismo objeto sigue en la mano
 static const float4 kArHandLight[AR_HAND_ENTRIES] = {   // color de la luz, fuerza
     float4(1.0, 0.22, 0.10, 0.45),   // antorcha redstone
     float4(1.0, 0.72, 0.42, 1.0),   // antorcha
@@ -218,9 +221,10 @@ static const float4 kArHandLight[AR_HAND_ENTRIES] = {   // color de la luz, fuer
     float4(1.0, 0.78, 0.30, 1.0),   // rana ocre
     float4(0.45, 1.0, 0.42, 1.0),   // rana verde
     float4(0.95, 0.55, 1.0, 1.0),   // rana perla
-    float4(1.0, 0.72, 0.42, 0.5)    // vela
+    float4(1.0, 0.72, 0.42, 0.5),   // vela
+    float4(0.80, 1.0, 0.95, 1.0)    // linterna de mar (textura animada: colores de sus 5 cuadros)
 };
-static const uint kArHandMin[AR_HAND_ENTRIES] = { 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3, 2 };   // cuantos colores distintos hay que ver
+static const uint kArHandMin[AR_HAND_ENTRIES] = { 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 2, 3, 3, 3, 3, 3, 2, 3 };   // cuantos colores distintos hay que ver
 static const uint kArHandKey[AR_HAND_KEYS] = {   // objeto << 24 | color rgb
     0x00FD0000, 0x00AF0000,
     0x01FFFF97, 0x01FFD800, 0x01FF8F00,
@@ -238,7 +242,8 @@ static const uint kArHandKey[AR_HAND_KEYS] = {   // objeto << 24 | color rgb
     0x0DFAEFB2, 0x0DF7DF92, 0x0DE9CE86, 0x0DD9B86E, 0x0DD7A658,
     0x0ED7EED5, 0x0EBDE1B7, 0x0EA0D39B, 0x0E93C584, 0x0E88B77F,
     0x0FEFE6E1, 0x0FE2D3D3, 0x0FD4BFC8, 0x0FC2A4C3, 0x0FB796BC,
-    0x10333065, 0x10212034 };
+    0x10333065, 0x10212034,
+    0x11E1EAE1, 0x11D5E5DF, 0x114A8072, 0x1175ACA0, 0x11508476, 0x1154897E };
 // bloques claros que brillan (promedio de la cara): linterna de mar, ranas ocre/verde/perla (lado y tapa)
 static const float3 kArBlockM[7] = { float3(0.484, 0.616, 0.558), float3(0.923, 0.836, 0.514), float3(0.964, 0.922, 0.654),
     float3(0.687, 0.842, 0.674), float3(0.806, 0.915, 0.800), float3(0.849, 0.778, 0.795), float3(0.926, 0.884, 0.879) };
@@ -310,10 +315,15 @@ void ArHandRay(uint gi, float4 box, float range, uint T, bool behind, float2 jit
             if (ho.colourTextureIdx != 0xffff)
             {   // el pixel tal cual de la textura
                 int3 c = int3(round(textures[ho.colourTextureIdx].SampleLevel(pointSampler, hg.uv0, 0).rgb * 255.0));
+                // 4.8: antorchas, faroles y fogatas (1..7) con +-8: en la mano son dibujos planos de la textura de objetos y sus
+                // colores no llegan exactos (con +-2 nunca se reconocian); los demas +-2. Gana el color mas parecido
+                int bestE = 99;
                 [loop] for (uint k = 0; k < AR_HAND_KEYS; k++)
                 {
                     int3 e = abs(c - int3((kArHandKey[k] >> 16) & 255, (kArHandKey[k] >> 8) & 255, kArHandKey[k] & 255));
-                    if (max(e.x, max(e.y, e.z)) <= 2) { key = k + 1; break; }
+                    uint en = kArHandKey[k] >> 24;
+                    int me = max(e.x, max(e.y, e.z));
+                    if (me <= ((en >= 1u && en <= 7u) ? 8 : 2) && me < bestE) { bestE = me; key = k + 1; }
                 }
             }
         }
@@ -366,7 +376,7 @@ void ArHandScan(uint gi)
     float4 m2 = gs_memOK ? gs_mem[2] : float4(0, 0, 0, 0);        // luz
     float4 m3 = gs_memOK ? gs_mem[3] : float4(0, 0, 0, -100.0);   // posicion, ultima vez que se reconocio
     float age = now >= m3.w ? now - m3.w : 100.0;
-    float litTex = gs_memOK && age < 0.3 ? gs_mem[4].w : 0.0;
+    float litTex = gs_memOK && age < AR_HAND_HOLD ? gs_mem[4].w : 0.0;
     if (gi == 0) { gs_chunkTex = 0; gs_htarget = 0; gs_hrange = 0; gs_hmean = 0; gs_hbox = 0; }
     GroupMemoryBarrierWithGroupSync();
     // 1) primera persona: abajo a la derecha, hasta medio alto de pantalla mas alla del borde
@@ -431,15 +441,20 @@ void ArHandScan(uint gi)
     {
         float n = 0, nc = 0, nw = 0, ng = 0, nd = 0, nb = 0, nt1 = 0, nt2 = 0, ngr = 0, emax = 0, esum = 0, mx = 0;
         float3 alb = 0;
-        uint seen[(AR_HAND_KEYS + 31) / 32];
-        [unroll] for (uint s0 = 0; s0 < (AR_HAND_KEYS + 31) / 32; s0++) seen[s0] = 0;
+        // 4.7: se suman los colores de los ultimos AR_HAND_WIN s (memoria 14 y 5.z; 5.y = cuando empezo)
+        float wst = gs_memOK ? gs_mem[5].y : -100.0;
+        bool fresh = now < wst || now - wst > AR_HAND_WIN;
+        if (fresh) wst = now;
+        float accF[5] = { gs_mem[14].x, gs_mem[14].y, gs_mem[14].z, gs_mem[14].w, gs_mem[5].z };
+        uint seen[AR_HAND_W];
+        [unroll] for (uint s0 = 0; s0 < AR_HAND_W; s0++) seen[s0] = (gs_memOK && !fresh) ? ((uint)accF[s0] & 0xFFFFFu) : 0u;
         if (tgt != 0)
         {
             for (uint i = 0; i < 256; i++)
             {
                 uint h = gs_hi[i];
                 if ((h & 0x0FFFFFFF) != tgt) continue;
-                if (gs_hk[i] != 0) seen[(gs_hk[i] - 1) >> 5] |= 1u << ((gs_hk[i] - 1) & 31);
+                if (gs_hk[i] != 0) seen[(gs_hk[i] - 1) / 20] |= 1u << ((gs_hk[i] - 1) % 20);
                 float3 c = ToLinear(gs_hc[i].rgb);
                 float L = Luma(c);
                 n += 1.0; alb += c; mx = max(mx, L);
@@ -464,8 +479,8 @@ void ArHandScan(uint gi)
         // por sus colores exactos (el primero de la tabla que cumpla: la antorcha de redstone va antes que la normal)
         uint cnt[AR_HAND_ENTRIES];
         [unroll] for (uint e0 = 0; e0 < AR_HAND_ENTRIES; e0++) cnt[e0] = 0;
-        [loop] for (uint k = 0; k < AR_HAND_KEYS; k++) if (seen[k >> 5] & (1u << (k & 31))) cnt[kArHandKey[k] >> 24]++;
-        [loop] for (uint e = 0; e < AR_HAND_ENTRIES; e++) if (rule == 0.0 && cnt[e] >= kArHandMin[e]) { rule = 10.0 + e; L4 = kArHandLight[e]; }
+        [loop] for (uint k = 0; k < AR_HAND_KEYS; k++) if (seen[k / 20] & (1u << (k % 20))) cnt[kArHandKey[k] >> 24]++;
+        [loop] for (uint e = 0; e < AR_HAND_ENTRIES; e++) if (rule == 0.0 && tgt != 0 && cnt[e] >= kArHandMin[e]) { rule = 10.0 + e; L4 = kArHandLight[e]; }
         // si hace un instante se reconocio por sus colores, se espera (por atras la calabaza no ensena la cara): el color no cambia
         bool wait = gs_memOK && age < 0.35 && gs_mem[5].x >= 10.0 && (float)tt1 == gs_mem[4].w;
         if (rule == 0.0 && n >= 6.0 && !wait)
@@ -481,7 +496,7 @@ void ArHandScan(uint gi)
             const float3 warm = float3(1.0, 0.72, 0.42);
             // 1 antorcha (colores de llama), 3 calabaza / piedra luminosa / hongo, 4 lampara de redstone, 5 linterna de mar y ranas,
             // 6 brillo que da el pack (solo bloques)
-            if (nt1 > 0.0 && nt2 > 0.0 && atlas != 2.0) { rule = 1.0; L4 = float4(warm, 1.0); }
+            if (nt1 > 0.0 && nt2 > 0.0 && (atlas != 2.0 || nt1 + nt2 >= 0.25 * n)) { rule = 1.0; L4 = float4(warm, 1.0); }   // 4.8: como la 4.1 (objeto plano: la llama es 1/4 de lo visible)
             // 4.6: 3 y 4 solo con la textura de bloques y brillo del pack (el oro, el catalejo y las pepitas pasaban por sus colores)
             else if (atlas == 1.0 && esum >= 0.05 * n && nw >= 0.03 * n && nc >= 1.0 && nd >= 1.0 && ng < 0.1 * n && ngr < 0.15 * n) { rule = 3.0; L4 = float4(warm, 1.0); }
             else if (atlas == 1.0 && esum >= 0.05 * n && nw >= 0.05 * n && nd >= 0.25 * n && nb >= 0.4 * n && mx < 0.8 && ng < 0.05 * n) { rule = 4.0; L4 = float4(warm, 1.0); }
@@ -499,8 +514,9 @@ void ArHandScan(uint gi)
         else
         {
             litTex = gs_memOK ? gs_mem[4].w : 0.0;
-            if (tgt != 0 && (float)tt1 == litTex && age < 0.35) m3.xyz = gs_handPos;   // sigue al objeto aunque este cuadro no se vea su brillo
-            if (age > 0.35) m2.a = max(m2.a - clamp(now - gs_mem[0].w, 0.0, 0.25) / 0.25, 0.0);   // otro objeto o nada: se apaga
+            bool same = tgt != 0 && (float)tt1 == litTex;   // 4.7: el objeto encendido sigue en la mano: aguanta AR_HAND_HOLD s
+            if (same && age < AR_HAND_HOLD) m3.xyz = gs_handPos;   // sigue al objeto aunque este cuadro no se vea su brillo
+            if (age > (same ? AR_HAND_HOLD : 0.35)) m2.a = max(m2.a - clamp(now - gs_mem[0].w, 0.0, 0.25) / 0.25, 0.0);   // otro objeto o nada: se apaga
         }
         gs_hand = m2;
         gs_handPos = g_view.viewOriginSteveSpace + m3.xyz;
@@ -509,7 +525,8 @@ void ArHandScan(uint gi)
         // panel: fila 12 = textura x100000 (1 = bloques) + regla x1000 (10 o mas = objeto de la tabla; 0 = no lo reconocio);
         // fila 18 = fuerza x1000000 + tercera persona x1000 + rayos; fila 3 = brillo del pack x99
         gs_mem[4] = float4(rule * 1000.0 + atlas * 100000.0, round(saturate(m2.a) * 9.0) * 1000000.0 + (tp ? 1000.0 : 0.0) + n, texB, litTex);
-        gs_mem[5] = float4(rule > 0.0 ? rule : (gs_memOK ? gs_mem[5].x : 0.0), 0, 0, round(saturate(emax) * 99.0));
+        gs_mem[5] = float4(rule > 0.0 ? rule : (gs_memOK ? gs_mem[5].x : 0.0), wst, (float)seen[4], round(saturate(emax) * 99.0));
+        gs_mem[14] = float4((float)seen[0], (float)seen[1], (float)seen[2], (float)seen[3]);
     }
     GroupMemoryBarrierWithGroupSync();
 }

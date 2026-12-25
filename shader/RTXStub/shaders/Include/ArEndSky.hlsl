@@ -18,11 +18,11 @@
 
 // --- agujero negro (unidades: radio del horizonte = 1) ---
 #define AR_BH_CAM_D    110.0    // que tan lejos esta la "camara" del agujero (4.4: mas lejos que el borde del disco; el tamano en el cielo no cambia)
-#define AR_BH_INC      0.06     // que tan por encima del disco lo vemos (radianes; 0 = de canto)
+#define AR_BH_INC      0.22     // que tan por encima del disco lo vemos (radianes; 0 = de canto; 4.7: 0.06 -> 0.22, desde arriba como la referencia)
 #define AR_BH_ROLL     0.40     // giro del disco en el cielo (4.6: en diagonal, sube a la derecha, como la referencia)
 #define AR_BH_RIN      2.4      // borde de adentro del disco
 #define AR_BH_ROUT     84.0     // borde de afuera del disco a los lados (4.4: 4 veces la 4.3 (21); 4.2: 8.5)
-#define AR_BH_ROUT_Z   10.6     // 4.3: borde de afuera hacia atras/adelante (arcos de arriba y abajo solo un poco mas grandes)
+#define AR_BH_ROUT_Z   18.0     // 4.7: 10.6 -> 18 (disco mas redondo visto desde arriba). 4.3: borde de afuera hacia atras/adelante (arcos de arriba y abajo solo un poco mas grandes)
 #define AR_BH_STEPS    320      // pasos maximos por rayo (4.4: disco mas largo)
 #define AR_BH_QMAX     14.0     // hasta donde (en el cielo) se calcula la curva de la luz (4.4: hasta la punta del disco)
 #define AR_END_PIXEL   0.0013   // 4.4: tamano de un pixel en el cielo (pantalla 1080p, ~70 grados) para suavizar los planetas
@@ -31,9 +31,6 @@
 #define AR_BH_BRIGHT   0.85
 #define AR_BH_HAZE     0.0       // neblina brillante alrededor del disco (le da grosor)
 #define AR_BH_GLOW     0.012     // 3.3: resplandor calido alrededor del disco (lo que alumbra la dimension)
-#define AR_BH_BAND     2.4      // 4.5: banda de polvo del disco por delante (como en la imagen de referencia), brillo
-#define AR_BH_BAND_W0  0.022    // 4.5: grosor de la banda junto al agujero (radianes)
-#define AR_BH_BAND_W1  0.11     // 4.5: cuanto se ensancha hacia los lados (como si estuvieramos cerca)
 #define AR_BH_HALO     0.07     // 4.5: resplandor blanco alrededor del aro
 #define AR_BH_ZOOM     ((2.598 / AR_BH_CAM_D) / AR_END_BH_RS)
 
@@ -171,7 +168,7 @@ float BHProfile(float rr, float2 xz)
     float inner = smoothstep(AR_BH_RIN * 0.75, AR_BH_RIN * 1.15, rr);
     float re = rr * length(float2(xz.x * (AR_BH_ROUT_Z / AR_BH_ROUT), xz.y)) / max(length(xz), 1e-4);
     float outer = 1.0 - smoothstep(AR_BH_ROUT_Z * 0.35, AR_BH_ROUT_Z, re);
-    float fall = rr < 8.5 ? pow(AR_BH_RIN / rr, 2.0) : pow(AR_BH_RIN / 8.5, 2.0) * pow(8.5 / rr, 1.1);   // 4.4: lejos baja mas despacio
+    float fall = rr < 8.5 ? pow(AR_BH_RIN / rr, 2.0) : pow(AR_BH_RIN / 8.5, 2.0) * pow(8.5 / rr, 0.75);   // 4.4: lejos baja mas despacio; 4.8: aun mas (1.1 -> 0.75), lados mas visibles
     return inner * outer * fall;
 }
 
@@ -217,10 +214,11 @@ float4 BHDisk(float3 hp, float3 vdir, float t)
     float sh = dop * gz;
     float boost = lerp(1.0, sh * sh * sh, AR_BH_DOPPLER);
     // color por temperatura: blanco-amarillo por dentro, naranja, rojo por fuera
-    float temp = saturate(pow(AR_BH_RIN / rr, 0.7) * (0.95 + 0.45 * AR_BH_DOPPLER * (sh - 0.8)));
-    float3 cHot = float3(1.0, 0.97, 0.93), cMid = float3(1.0, 0.80, 0.58), cCold = float3(0.88, 0.48, 0.22);   // 4.5: blanco-crema como la referencia
+    float temp = saturate(pow(AR_BH_RIN / rr, 0.9) *   // 4.7: 0.9 (antes 0.7): mas naranja por fuera, como la referencia
+         (0.95 + 0.45 * AR_BH_DOPPLER * (sh - 0.8)));
+    float3 cHot = float3(1.0, 0.97, 0.93), cMid = float3(1.0, 0.77, 0.52), cCold = float3(0.95, 0.46, 0.19);   // 4.5: blanco-crema junto al aro; 4.7: mas durazno por fuera
     float3 c = temp > 0.5 ? lerp(cMid, cHot, temp * 2.0 - 1.0) : lerp(cCold, cMid, temp * 2.0);
-    return float4(c * (dens * boost * 2.6), saturate(dens * 1.8));
+    return float4(c * (dens * boost * 3.2), saturate(sqrt(dens) * 2.6));   // 4.8: mas brillo y mas solido: tapa la parte de abajo de la sombra (antes dens * 1.8)
 }
 
 // Sigue el rayo de luz de 'dir' alrededor del agujero negro.
@@ -271,9 +269,10 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
         // 3.3: resplandor: una neblina mucho mas ancha y suave que sigue la forma del disco (y su arco por la lente)
         float gw = 0.35 + 0.10 * rp;
         float gl = exp(-(p.y * p.y) / (gw * gw)) * BHProfile(max(rp, AR_BH_RIN * 0.9), p.xz);
-        emis += float3(1.0, 0.62, 0.30) * (gl * dt * AR_BH_GLOW * T);
-        // cruce con el disco
-        if (p.y * pn.y < 0.0)
+        emis += float3(1.0, 0.62, 0.30) * (gl * dt * AR_BH_GLOW * T * (p.y > 0.0 ? 1.0 : 0.0));   // 4.8: tampoco el resplandor de abajo
+        // cruce con el disco. 4.8: solo por arriba (la camara esta arriba): la luz de la cara de abajo que la gravedad
+        // pasaba por debajo del agujero hacia un aro que "colgaba" abajo; asi el disco de enfrente tapa esa parte
+        if (p.y > 0.0 && pn.y <= 0.0)
         {
             float f = p.y / (p.y - pn.y);
             float4 dk = BHDisk(lerp(p, pn, f), lerp(v, vn, f), t);
@@ -304,39 +303,6 @@ float3 BHTrace(float3 dir, out float T, out float3 bent)
         if (sa > 1e-5) bent = normalize(EndRot(dir, axW / sa, ang));
     }
     return emis * AR_BH_BRIGHT;
-}
-
-// 4.5: banda de polvo del disco que pasa por delante (blanca junto al agujero, naranja y polvosa a los lados, se
-// ensancha hacia los lados) + resplandor alrededor del aro. Se mide en angulos del cielo, no en la tangente: asi
-// la banda sigue gruesa hasta el horizonte. a = cuanto tapa lo de atras.
-float3 BHBand(float3 dir, out float a)
-{
-    float3 B = AR_END_BH_DIR;
-    float3 X, Y;
-    EndBasis(B, X, Y);
-    float cr = cos(AR_BH_ROLL), sr = sin(AR_BH_ROLL);   // 4.6: el mismo giro que el disco de BHTrace
-    float3 Xr = X * cr - Y * sr, Yr = X * sr + Y * cr;
-    float fb = dot(dir, B);
-    float s = atan2(dot(dir, Xr), fb);         // a lo largo de la banda (0 = agujero)
-    float u = abs(s);
-    float v = asin(clamp(dot(dir, Yr), -1.0, 1.0)) - 0.025;   // un poco arriba: junto a la franja del disco real
-    float w = AR_BH_BAND_W0 + AR_BH_BAND_W1 * u * u;
-    float g = exp(-(v * v) / (w * w));
-    float t = g_view.time;
-    float n1 = PFbm(float2(s * 16.0 - t * 0.004, v / w * 1.3), 5);     // vetas a lo largo
-    float n2 = PFbm(float2(s * 4.0 + 7.0, v / w * 0.5 + 3.0), 4);      // nubes de polvo grandes
-    float dust = saturate((n1 - 0.25) * 1.6) * (0.45 + 1.1 * n2 * n2);
-    float fade = 1.0 - smoothstep(1.0, 1.3, u);   // se apaga antes del horizonte: asi no tapa los planetas de abajo
-    float I = AR_BH_BAND * exp(-u * 1.7) * fade;
-    float3 col = lerp(float3(1.0, 0.96, 0.90), float3(0.92, 0.52, 0.24), smoothstep(0.12, 0.85, u));
-    col *= lerp(0.55, 1.05, n2);
-    a = saturate(g * (0.25 + 0.75 * dust) * fade);
-    float3 c = col * (g * (0.25 + dust) * I);
-    // resplandor: blanco por fuera del aro, gris azulado dentro de la sombra (como en la referencia)
-    float x = acos(clamp(fb, -1.0, 1.0)) / atan(AR_END_BH_RS);
-    float3 halo = x > 1.0 ? float3(1.0, 0.94, 0.86) * exp(-(x - 1.0) * 2.0)
-                          : float3(0.30, 0.34, 0.45) * (0.25 + 0.75 * x * x * x * x);
-    return c + halo * AR_BH_HALO;
 }
 
 // ------------------------------------------------------------------ estrellas
@@ -454,17 +420,17 @@ void EndPlanetData(int i, out float3 C0, out float rad, out int type, out float3
                    out float ringR, out float tilt, out int ringStyle, out float seed, out int moons, out int moonSet)
 {
     colA = float3(0.0, 0.0, 0.0); colB = colA; ringR = 0.0; tilt = 1.0; ringStyle = 0; moons = 0; moonSet = 0;
-    if (i == 0)      { C0 = float3( 0.00, -0.30, -0.954); rad = 0.064; type = 0; seed = 21.0; moons = 4; moonSet = 0; }     // Jupiter + Io, Europa, Ganimedes, Calisto
+    if (i == 0)      { C0 = float3( 0.0, -0.515, -0.857); rad = 0.064; type = 0; seed = 21.0; moons = 4; moonSet = 0; }     // Jupiter + Io, Europa, Ganimedes, Calisto
     else if (i == 1) { C0 = float3(-0.41, -0.77, -0.49); rad = 0.060; type = 1; seed = 23.0; ringR = 2.3; tilt = 0.30; moons = 2; moonSet = 4; }   // Saturno + Titan
     else if (i == 2) { C0 = float3(-0.033, 0.999, 0.012); rad = 0.026; type = 1; seed = 1.0;  ringR = 7.0; tilt = 0.42; ringStyle = 2; }   // J1407b (anillos gigantes)
     else if (i == 3) { C0 = float3( 0.60, -0.77, -0.22); rad = 0.034; type = 4; seed = 3.0;  colA = float3(0.10, 0.22, 0.75); colB = float3(0.30, 0.50, 0.95); moons = 1; moonSet = 5; }   // Neptuno + Triton
     else if (i == 4) { C0 = float3(-0.77, -0.57,  0.28); rad = 0.024; type = 3; seed = 5.0;  moons = 2; moonSet = 6; }   // Marte + Fobos, Deimos
-    else if (i == 5) { C0 = float3(-0.331, -0.225, -0.916); rad = 0.044; type = 2; seed = 7.0;  moons = 1; moonSet = 7; }   // Tierra + Luna
-    else if (i == 6) { C0 = float3( 0.33, -0.26,  0.91); rad = 0.024; type = 7; seed = 9.0; }   // TrES-2b
+    else if (i == 5) { C0 = float3(-0.319, -0.342, -0.884); rad = 0.044; type = 2; seed = 7.0;  moons = 1; moonSet = 7; }   // Tierra + Luna
+    else if (i == 6) { C0 = float3( 0.324, -0.309, 0.894); rad = 0.024; type = 7; seed = 9.0; }   // TrES-2b
     else if (i == 7) { C0 = float3( 0.643, -0.669, -0.372); rad = 0.040; type = 4; seed = 11.0; colA = float3(0.45, 0.78, 0.82); colB = float3(0.65, 0.90, 0.92); ringR = 1.9; tilt = 0.65; ringStyle = 1; }   // Urano
     else if (i == 8) { C0 = float3(-0.456, -0.407, 0.792); rad = 0.034; type = 5; seed = 13.0; }   // Venus
     else if (i == 9) { C0 = float3(-0.92, -0.358, -0.161); rad = 0.026; type = 6; seed = 15.0; }   // 55 Cancri e
-    else             { C0 = float3( 0.48, -0.26, -0.84); rad = 0.036; type = 8; seed = 17.0; colA = float3(0.06, 0.18, 0.62); colB = float3(0.15, 0.35, 0.85); }   // HD 189733b
+    else             { C0 = float3( 0.438, -0.469, -0.767); rad = 0.036; type = 8; seed = 17.0; colA = float3(0.06, 0.18, 0.62); colB = float3(0.15, 0.35, 0.85); }   // HD 189733b
 }
 
 // Color de la superficie. P = punto del planeta en sus propias coordenadas (gira con el), A = eje, lat = seno de la latitud
@@ -622,8 +588,12 @@ float3 EndSurface(int type, float3 P, float3 A, float lat, float seed, float3 co
 }
 
 // anillos: color y densidad segun la distancia (u = 0 borde de adentro, 1 de afuera)
-float4 EndRingColor(float u, int style, float seed)
+// 4.7: ang = angulo alrededor del planeta; los grumos dan la vuelta (antes el anillo solo cambiaba hacia afuera y no se veia girar)
+#define AR_RING_SPIN 0.08   // radianes por segundo
+float4 EndRingColor(float u, int style, float seed, float ang)
 {
+    float ra = ang / 6.2831853 - g_view.time * (AR_RING_SPIN / 6.2831853) + seed * 0.13;
+    float clump = 0.6 * BHNoiseP(float2(ra * 48.0, u * 9.0 + seed), 48.0) + 0.4 * BHNoiseP(float2(ra * 140.0, u * 30.0 + seed * 2.0), 140.0);
     float fineB = PFbm(float2(u * 70.0, 0.5 + seed), 4);
     float fine2 = PFbm(float2(u * 260.0, 3.5 + seed), 3);
     float dens;
@@ -650,6 +620,7 @@ float4 EndRingColor(float u, int style, float seed)
         dens *= 1.0 - (1.0 - smoothstep(0.0, 0.02, abs(u - 0.72))) * 0.9;
         col = lerp(float3(0.85, 0.55, 0.35), float3(0.95, 0.85, 0.70), u);
     }
+    dens *= style == 1 ? 0.75 + 0.5 * clump : 0.55 + 0.9 * clump;
     return float4(col, saturate(dens * (style == 1 ? 0.6 : 0.85)));
 }
 
@@ -666,6 +637,7 @@ float3 EndPlanetSystem(float3 dir, float3 c, float3 C, float rad, int type, floa
     float ct = sqrt(max(1.0 - tilt * tilt, 0.0));
     float3 Nr = normalize(Y * ct - C * tilt);                // plano de los anillos
     float3 A = ringR > 0.0 ? Nr : normalize(Y + X * 0.18 - C * 0.12);   // eje de giro
+    float3 Wr = cross(Nr, X);   // 4.7: segundo eje del plano de los anillos
 
     // cual esfera se ve aqui (planeta o una luna): la mas cercana
     float bestD = 1e9;
@@ -701,7 +673,7 @@ float3 EndPlanetSystem(float3 dir, float3 c, float3 C, float rad, int type, floa
         float inner = ringStyle == 2 ? 0.18 : 0.60;
         if (rr > inner && rr < 1.0)
         {
-            ring = EndRingColor((rr - inner) / (1.0 - inner), ringStyle, seed);
+            ring = EndRingColor((rr - inner) / (1.0 - inner), ringStyle, seed, atan2(dot(Pr, Wr), dot(Pr, X)));
             // sombra del planeta sobre el anillo
             float bb = dot(Pr, B);
             float dPerp = sqrt(max(dot(Pr, Pr) - bb * bb, 0.0));
@@ -748,7 +720,8 @@ float3 EndPlanetSystem(float3 dir, float3 c, float3 C, float rad, int type, floa
             {
                 float rr = length(n + B * u) / ringR;
                 float inner = ringStyle == 2 ? 0.18 : 0.60;
-                if (rr > inner && rr < 1.0) ringShade = 1.0 - 0.85 * EndRingColor((rr - inner) / (1.0 - inner), ringStyle, seed).a;
+                float3 pR = n + B * u;
+                if (rr > inner && rr < 1.0) ringShade = 1.0 - 0.85 * EndRingColor((rr - inner) / (1.0 - inner), ringStyle, seed, atan2(dot(pR, Wr), dot(pR, X))).a;
             }
         }
         bool gas = ty == 0 || ty == 1 || ty == 4 || ty == 5 || ty == 8;
@@ -817,9 +790,11 @@ float3 EndSky(float3 dir)
     float3 bent;
     float3 c = BHTrace(dir, T, bent);
     if (T > 0.003) c += EndBackground(bent) * T;
-    float ba;
-    float3 band = BHBand(dir, ba);   // 4.5: por delante de todo
-    return band + c * (1.0 - ba);
+    // 4.7: sin la banda de polvo de la 4.5 (cruzaba la sombra: se veia como una nube dentro del agujero); el disco de
+    // verdad ya se ve ancho desde arriba. Queda solo el resplandor blanco por fuera del aro
+    float x = acos(clamp(dot(dir, AR_END_BH_DIR), -1.0, 1.0)) / atan(AR_END_BH_RS);
+    if (x > 1.0) c += float3(1.0, 0.94, 0.86) * (exp(-(x - 1.0) * 2.0) * AR_BH_HALO);
+    return c;
 }
 
 // version barata (reflejos y luz rebotada): solo el brillo general y el resplandor del agujero
