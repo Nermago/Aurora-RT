@@ -16,6 +16,76 @@ La luz y las sombras las hace el RTX original (o el preset de BetterRTX que teng
 
 > **English below.**
 
+## Galería / Gallery
+
+### Bloques y reflejos / Blocks and reflections
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="imagenes/bloques.gif" alt="Paseo por los bloques / Walking by the blocks"><br>Paseo por los bloques / Walking by the blocks</td>
+<td align="center" width="33%"><img src="imagenes/bloques-de-frente.jpg" alt="Los bloques de frente / Block display"><br>Los bloques de frente / Block display</td>
+<td align="center" width="33%"><img src="imagenes/reflejo.jpg" alt="Mi reflejo en el bloque de oro / My reflection in the gold block"><br>Mi reflejo en el bloque de oro / My reflection in the gold block</td>
+</tr>
+</table>
+
+### Día y noche / Day and night
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="imagenes/dia-a-noche.gif" alt="De día a noche / Day to night"><br>De día a noche / Day to night</td>
+<td align="center" width="50%"><img src="imagenes/noche-a-dia.gif" alt="De noche a día / Night to day"><br>De noche a día / Night to day</td>
+</tr>
+</table>
+
+### Nubes 3D / 3D clouds
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="imagenes/nubes-desde-abajo.jpg" alt="Desde abajo / From below"><br>Desde abajo / From below</td>
+<td align="center" width="50%"><img src="imagenes/nubes-desde-arriba.jpg" alt="Desde muy arriba / From high above"><br>Desde muy arriba / From high above</td>
+</tr>
+</table>
+
+### Agua y aldea / Water and village
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="imagenes/agua-y-hojas.gif" alt="Agua y hojas que caen / Water and falling leaves"><br>Agua y hojas que caen / Water and falling leaves</td>
+<td align="center" width="33%"><img src="imagenes/aldeanos-golems-vacas.jpg" alt="Aldeanos, golems y vacas / Villagers, golems and cows"><br>Aldeanos, golems y vacas / Villagers, golems and cows</td>
+<td align="center" width="33%"><img src="imagenes/fuente-y-campana.jpg" alt="La fuente y la campana / Fountain and bell"><br>La fuente y la campana / Fountain and bell</td>
+</tr>
+</table>
+
+### Lluvia / Rain
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="imagenes/lluvia-empieza.gif" alt="Se extienden las nubes y los charcos / Clouds and puddles spread"><br>Se extienden las nubes y los charcos / Clouds and puddles spread</td>
+<td align="center" width="50%"><img src="imagenes/gotas.gif" alt="Gotas en los charcos / Raindrops on puddles"><br>Gotas en los charcos / Raindrops on puddles</td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="imagenes/lluvia-se-va.gif" alt="Se van las nubes y los charcos / Clouds and puddles fade"><br>Se van las nubes y los charcos / Clouds and puddles fade</td>
+<td align="center" width="50%"><img src="imagenes/arcoiris.jpg" alt="Arcoíris / Rainbow"><br>Arcoíris / Rainbow</td>
+</tr>
+</table>
+
+### El End / The End
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="imagenes/end-agujero-negro.jpg" alt="Agujero negro / Black hole"><br>Agujero negro / Black hole</td>
+<td align="center" width="50%"><img src="imagenes/end-nebulosa.jpg" alt="Nebulosa / Nebula"><br>Nebulosa / Nebula</td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="imagenes/end-jupiter.jpg" alt="Júpiter y sus lunas / Jupiter and its moons"><br>Júpiter y sus lunas / Jupiter and its moons</td>
+<td align="center" width="50%"><img src="imagenes/end-saturno.jpg" alt="Saturno / Saturn"><br>Saturno / Saturn</td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="imagenes/end-tierra.jpg" alt="La Tierra / Earth"><br>La Tierra / Earth</td>
+<td align="center" width="50%"><img src="imagenes/end-dragon.jpg" alt="El dragón y las torres / The dragon and the towers"><br>El dragón y las torres / The dragon and the towers</td>
+</tr>
+</table>
+
 ## Instalación (fácil)
 
 Descarga **Aurora_RT.zip** de la sección *Releases*, descomprímelo y haz doble clic en `Instalar_Aurora_RT.bat`.
@@ -70,6 +140,8 @@ A shader for **Minecraft Bedrock RTX** (Windows). It runs **on top of a BetterRT
 - End portal filled with stars.
 
 Lighting and shadows come from vanilla RTX (or your BetterRTX preset). Aurora RT only replaces the final image pass and adds everything above on top.
+
+See the [gallery](#galería--gallery) for pictures and GIFs.
 
 ## Install (easy)
 
