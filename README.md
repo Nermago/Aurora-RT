@@ -7,7 +7,7 @@ Shader para **Minecraft Bedrock con RTX** (Windows). Se aplica **encima de un pr
 - **Agua más transparente** con olas que se cruzan y chocan entre sí, y brillitos del sol.
 - **Lluvia**: suelo mojado, **charcos** que reflejan el cielo y las nubes, gotas en el agua y **relámpagos**.
 - **Luz en la mano**: antorchas, faroles (también los de cobre y de almas), fogatas, vara del End, piedra luminosa, ranaluz, calabaza iluminada, velas y más alumbran a tu alrededor con su color, en primera y en tercera persona.
-- **Arcoíris** cuando llueve de día y **auroras boreales** de noche en biomas nevados (con el pack Aurora RT – Texturas).
+- **Arcoíris** cuando llueve de día y **auroras boreales** de noche en biomas nevados (con el Aurora Pack).
 - **Nubes reflejadas** en el agua y en los bloques lisos.
 - **El End renovado**: agujero negro gigante animado con su disco brillante, nebulosa y planetas reales con sus lunas.
 - Portal del End con estrellas.
@@ -101,8 +101,20 @@ Descarga **Aurora_RT.zip** de la sección *Releases*, descomprímelo y haz doble
 - Necesitas Minecraft Bedrock para Windows con trazado de rayos y **Python 3** ([python.org](https://www.python.org/)).
 - **Preset opcional:** si tienes instalado un preset de BetterRTX (desde [bedrock.graphics](https://bedrock.graphics)), Aurora RT se pone encima de él. Si no, se pone encima del RTX original. También puedes poner un `.rtpack` junto al instalador.
 - **Importante: apaga las nubes del juego.** En Minecraft: *Ajustes > Video > **Renderizar nubes*** (desactivado). Aurora RT dibuja sus propias nubes; si dejas las del juego, se ven las dos encimadas.
-- No instala ningún pack de texturas: usa el que quieras.
+- El instalador no trae pack de texturas: usa el que quieras, o el nuestro (abajo).
 - Si cambias de preset, o si Minecraft se actualiza o la app de Xbox lo "repara", vuelve a correr el instalador.
+
+### Si Windows o tu antivirus muestran un aviso
+
+Windows o tu antivirus pueden marcar el instalador como sospechoso o como virus. **No es un virus, es un falso positivo**: el instalador es un script (`.bat` y PowerShell) sin firma digital que pide permiso de administrador y cambia archivos de Minecraft, y eso les parece raro.
+
+- Todo el código se puede leer: el instalador está en `archivos\aurora.ps1` y el shader, en este repositorio.
+- Descárgalo solo desde los *Releases* de esta página.
+- No hace falta apagar el antivirus. Si sale "Windows protegió su PC", pulsa **Más información > Ejecutar de todas formas**.
+
+## Pack de texturas: Aurora Pack (opcional)
+
+Metales, minerales, agua, niebla y hojas con viento, hecho para RTX y para Aurora RT. Descarga **Aurora_Pack.mcpack** de los [*Releases*](https://github.com/Nermago/Aurora-RT/releases), dale doble clic (Minecraft lo importa solo) y actívalo en *Ajustes > Recursos globales*. En su engranaje puedes activar o desactivar las hojas con viento.
 
 ## Preset recomendado: Aurora RT – Luz
 
@@ -142,7 +154,7 @@ A shader for **Minecraft Bedrock RTX** (Windows). It runs **on top of a BetterRT
 - **Clearer water** with waves that cross and collide, plus sun glints.
 - **Rain**: wet ground, **puddles** reflecting the sky and clouds, raindrops on water and **lightning**.
 - **Held light**: torches, lanterns (copper and soul too), campfires, end rods, glowstone, froglights, jack o'lanterns, candles and more light up your surroundings in their own color, in first and third person.
-- **Rainbows** in daytime rain and **northern lights** at night in snowy biomes (with the Aurora RT – Textures pack).
+- **Rainbows** in daytime rain and **northern lights** at night in snowy biomes (with the Aurora Pack).
 - **Clouds reflected** in water and smooth blocks.
 - **A new End**: huge animated black hole with its glowing disk, nebula and real planets with their moons.
 - End portal filled with stars.
@@ -153,7 +165,15 @@ See the [gallery](#galería--gallery) for pictures and GIFs.
 
 ## Install (easy)
 
-Download **Aurora_RT.zip** from *Releases*, unzip it and double-click `Instalar_Aurora_RT.bat`. You need Minecraft Bedrock for Windows with ray tracing and **Python 3**. If you have a BetterRTX preset installed (from bedrock.graphics), Aurora RT goes on top of it; otherwise it goes on top of vanilla RTX. **Important: turn off the game's clouds** (*Settings > Video > **Render Clouds***). Aurora RT draws its own clouds; leaving the game's on shows both at once. No texture pack is installed: use any pack you like. Run the installer again after changing presets or after a Minecraft update.
+Download **Aurora_RT.zip** from *Releases*, unzip it and double-click `Instalar_Aurora_RT.bat`. You need Minecraft Bedrock for Windows with ray tracing and **Python 3**. If you have a BetterRTX preset installed (from bedrock.graphics), Aurora RT goes on top of it; otherwise it goes on top of vanilla RTX. **Important: turn off the game's clouds** (*Settings > Video > **Render Clouds***). Aurora RT draws its own clouds; leaving the game's on shows both at once. The installer does not include a texture pack: use any pack you like, or ours (below). Run the installer again after changing presets or after a Minecraft update.
+
+### If Windows or your antivirus shows a warning
+
+Windows or your antivirus may flag the installer as suspicious or as a virus. **It is not a virus, it is a false positive**: the installer is an unsigned script (`.bat` and PowerShell) that asks for administrator permission and changes Minecraft files. All the code is readable (`archivos\aurora.ps1` and this repository). Download it only from this page's *Releases*. There is no need to turn off your antivirus. If "Windows protected your PC" appears, click **More info > Run anyway**.
+
+## Texture pack: Aurora Pack (optional)
+
+Metals, ores, water, fog and leaves moving in the wind, made for RTX and Aurora RT. Download **Aurora_Pack.mcpack** from [*Releases*](https://github.com/Nermago/Aurora-RT/releases), double-click it (Minecraft imports it) and enable it in *Settings > Global Resources*. Use its gear icon to turn the moving leaves on or off.
 
 ## Recommended preset: Aurora RT – Light
 
